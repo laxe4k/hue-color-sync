@@ -1,0 +1,39 @@
+# Fichiers Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pyc
+
+# Environnement virtuel
+env/
+venv/
+.venv/
+
+# Fichiers de configuration utilisateur
+*.swp
+*.swo
+*.bak
+.DS_Store
+.idea/
+.vscode/
+
+# Fichiers de logs ou temporaires
+*.log
+*.tmp
+
+# Jetons et configs sensibles
+hue_config.json
+token.json
+
+# Déploiement / packaging
+build/
+dist/
+*.egg-info/
+
+# OS spécifiques
+Thumbs.db
+ehthumbs.db
+
+# Json et autres fichiers de configuration
+*.json

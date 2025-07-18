@@ -1,146 +1,180 @@
 #!/usr/bin/env python3
 """
-Script Hue Color Sync - Version HOME ASSISTANT avec API
-Récupère les vraies couleurs via l'API locale
+Script Hue Color Sync - Auto config + noms de lumières
 """
 
 import requests
 import sys
-import os
+import json
+import time
 
 class HueColorSyncAPI:
     def __init__(self):
-        """Initialise le synchroniseur avec API"""
-        self.HUE_IP = "192.168.1.6"
-        self.HUE_USERNAME = "NokYvRWcoV8XBSpc9kAtHmNl6FzFNW99G8Yyypcm"
-        self.TARGET_LIGHT_IDS = ["4", "8"]
-        # self.TARGET_LIGHT_IDS = ["2", "3", "4", "7", "8", "9", "10"]
-        self.API_URL = "http://192.168.1.9:8765/color"  # API locale
-    
+        """Initialise avec config dynamique + noms de lumières"""
+        self.HUE_IP, self.HUE_USERNAME = self.load_or_create_config()
+        self.TARGET_LIGHT_NAMES = ["Lumière Décoratrice", "Lumière Chevet"]
+        self.TARGET_LIGHT_IDS = self.get_light_ids_from_names(self.TARGET_LIGHT_NAMES)
+        self.API_URL = "http://192.168.1.9:8765/color"
+        self.verify_bridge_connection()
+
+    def load_or_create_config(self):
+        try:
+            with open("hue_config.json", "r") as f:
+                config = json.load(f)
+            print("✅ Config chargée depuis hue_config.json", flush=True)
+            return config["hue_bridge_ip"], config["hue_username"]
+        except Exception as e:
+            print(f"⚠️ Config manquante ou invalide: {e}", flush=True)
+            return self.auto_configure()
+
+    def auto_configure(self):
+        bridge_ip = self.find_hue_bridge()
+        if not bridge_ip:
+            bridge_ip = input("🔧 Entrez l'IP du pont Hue: ").strip()
+            if not bridge_ip:
+                print("❌ IP obligatoire", flush=True)
+                sys.exit(1)
+
+        username = self.create_hue_user(bridge_ip)
+        if not username:
+            print("❌ Impossible de créer un utilisateur", flush=True)
+            sys.exit(1)
+
+        self.save_config(bridge_ip, username)
+        return bridge_ip, username
+
+    def find_hue_bridge(self):
+        try:
+            response = requests.get("https://discovery.meethue.com/", timeout=10)
+            bridges = response.json()
+            if bridges:
+                return bridges[0]["internalipaddress"]
+        except:
+            pass
+        return None
+
+    def create_hue_user(self, bridge_ip):
+        print("⚠️ Appuie sur le bouton du pont Hue ! Tu as 30 sec...", flush=True)
+        url = f"http://{bridge_ip}/api"
+        data = {"devicetype": "spotify_color_sync#auto"}
+        for _ in range(30):
+            try:
+                r = requests.post(url, json=data, timeout=5)
+                result = r.json()[0]
+                if "success" in result:
+                    return result["success"]["username"]
+                elif result.get("error", {}).get("type") == 101:
+                    time.sleep(1)
+                    continue
+            except:
+                pass
+        return None
+
+    def save_config(self, ip, username):
+        try:
+            with open("hue_config.json", "w") as f:
+                json.dump({"hue_bridge_ip": ip, "hue_username": username}, f, indent=2)
+            print("💾 Config enregistrée dans hue_config.json", flush=True)
+        except Exception as e:
+            print(f"❌ Sauvegarde échouée: {e}", flush=True)
+
+    def get_light_ids_from_names(self, names):
+        try:
+            url = f"http://{self.HUE_IP}/api/{self.HUE_USERNAME}/lights"
+            response = requests.get(url, timeout=5)
+            response.raise_for_status()
+            lights = response.json()
+
+            id_list = []
+            for light_id, light_data in lights.items():
+                light_name = light_data.get("name", "").strip().lower()
+                for target_name in names:
+                    if light_name == target_name.strip().lower():
+                        id_list.append(light_id)
+
+            if not id_list:
+                print("❌ Aucune lumière trouvée avec les noms spécifiés", flush=True)
+                sys.exit(1)
+
+            print(f"📋 Lumières détectées : {id_list}", flush=True)
+            return id_list
+        except Exception as e:
+            print(f"❌ Erreur récupération des IDs depuis les noms : {e}", flush=True)
+            sys.exit(1)
+
+    def verify_bridge_connection(self):
+        try:
+            url = f"http://{self.HUE_IP}/api/{self.HUE_USERNAME}/config"
+            r = requests.get(url, timeout=5)
+            if r.status_code != 200:
+                raise Exception(f"Code HTTP: {r.status_code}")
+        except Exception as e:
+            print(f"❌ Pont Hue non joignable: {e}", flush=True)
+            sys.exit(1)
+
     def get_spotify_color_from_api(self):
-        """Récupère la couleur via l'API locale"""
         try:
             print("🌐 Récupération couleur via API...", flush=True)
-            response = requests.get(self.API_URL, timeout=30)
-            
-            if response.status_code == 200:
-                data = response.json()
-                if data["status"] == "success":
-                    color = (data["color"]["r"], data["color"]["g"], data["color"]["b"])
+            r = requests.get(self.API_URL, timeout=30)
+            if r.status_code == 200:
+                d = r.json()
+                if d["status"] == "success":
+                    color = (d["color"]["r"], d["color"]["g"], d["color"]["b"])
                     print(f"✅ Couleur API reçue: RGB{color}", flush=True)
                     return color
-                else:
-                    print(f"❌ Erreur API: {data.get('error', 'Inconnue')}", flush=True)
-            else:
-                print(f"❌ Erreur HTTP API: {response.status_code}", flush=True)
-                
         except Exception as e:
-            print(f"❌ Erreur connexion API: {e}", flush=True)
-        
-        # Fallback : couleur Spotify par défaut #53ac6a
-        fallback_color_hex = "53ac6a"  # Couleur par défaut
-        fallback_color = tuple(int(fallback_color_hex[i:i+2], 16) for i in (0, 2, 4))
-        fallback_color = (fallback_color[0], fallback_color[1], fallback_color[2])
-        print(f"🔄 Couleur fallback: RGB{fallback_color}", flush=True)
-        return fallback_color
-    
+            print(f"❌ Erreur API: {e}", flush=True)
+
+        fallback = (83, 172, 106)
+        print(f"🔄 Fallback couleur: RGB{fallback}", flush=True)
+        return fallback
+
     def rgb_to_hue_xy(self, r, g, b):
-        """Convertit RGB en coordonnées Hue XY"""
-        r, g, b = r / 255.0, g / 255.0, b / 255.0
-        
-        def gamma_correct(c):
-            return pow((c + 0.055) / 1.055, 2.4) if c > 0.04045 else c / 12.92
-        
-        r_gamma = gamma_correct(r)
-        g_gamma = gamma_correct(g)
-        b_gamma = gamma_correct(b)
-        
-        X = r_gamma * 0.664511 + g_gamma * 0.154324 + b_gamma * 0.162028
-        Y = r_gamma * 0.283881 + g_gamma * 0.668433 + b_gamma * 0.047685
-        Z = r_gamma * 0.000088 + g_gamma * 0.072310 + b_gamma * 0.986039
-        
+        r, g, b = [v / 255.0 for v in (r, g, b)]
+        def gamma(c): return pow((c + 0.055) / 1.055, 2.4) if c > 0.04045 else c / 12.92
+        r, g, b = gamma(r), gamma(g), gamma(b)
+        X = r*0.6645 + g*0.1543 + b*0.1620
+        Y = r*0.2839 + g*0.6684 + b*0.0477
+        Z = r*0.0001 + g*0.0723 + b*0.9860
         total = X + Y + Z
-        if total > 0.0001:
-            x = X / total
-            y = Y / total
-        else:
-            x, y = 0.3127, 0.3290
-        
-        x = max(0.0, min(1.0, x))
-        y = max(0.0, min(1.0, y))
-        
-        return x, y
-    
-    def apply_to_lights(self, rgb_color):
-        """Applique la couleur aux lumières Hue"""
-        r, g, b = rgb_color
-        x, y = self.rgb_to_hue_xy(r, g, b)
-        
-        print(f"🔧 Conversion Hue: RGB({r},{g},{b}) → xy({x:.3f},{y:.3f})", flush=True)
-        
-        success_count = 0
+        return (round(X/total, 4), round(Y/total, 4)) if total > 0 else (0.3127, 0.3290)
+
+    def apply_to_lights(self, rgb):
+        x, y = self.rgb_to_hue_xy(*rgb)
+        print(f"🔧 RGB({rgb[0]},{rgb[1]},{rgb[2]}) → xy({x:.4f}, {y:.4f})", flush=True)
+        success = 0
         for light_id in self.TARGET_LIGHT_IDS:
             try:
-                transition_seconds : int = 1  # Durée de transition en secondes
                 url = f"http://{self.HUE_IP}/api/{self.HUE_USERNAME}/lights/{light_id}/state"
-                data = {
-                    "on": True,
-                    "xy": [x, y],
-                    "bri": 254,
-                    "transitiontime": int(transition_seconds * 10)  # En dixièmes de seconde
-                }
-                
-                response = requests.put(url, json=data, timeout=10)
-                if response.status_code == 200:
-                    print(f"✅ Lumiere {light_id} mise a jour", flush=True)
-                    success_count += 1
-                else:
-                    print(f"❌ Erreur lumiere {light_id}: {response.status_code}", flush=True)
-                    
+                data = {"on": True, "xy": [x, y], "bri": 254, "transitiontime": 10}
+                r = requests.put(url, json=data, timeout=5)
+                if r.status_code == 200:
+                    print(f"✅ Lumière {light_id} OK", flush=True)
+                    success += 1
             except Exception as e:
-                print(f"❌ Erreur lumiere {light_id}: {e}", flush=True)
-        
-        return success_count
-    
+                print(f"❌ Lumière {light_id} erreur: {e}", flush=True)
+        return success
+
     def sync(self):
-        """Processus de synchronisation"""
-        print("🎵 Synchronisation Hue Color - API Mode", flush=True)
-        
-        # Récupérer la vraie couleur via API
+        print("🎵 Sync Hue Color (Mode API)", flush=True)
         color = self.get_spotify_color_from_api()
-        
-        # Appliquer aux lumières
-        success_count = self.apply_to_lights(color)
-        
-        # Résultat
-        total_lights = len(self.TARGET_LIGHT_IDS)
-        if success_count == total_lights:
-            print(f"🎉 SUCCES: {success_count}/{total_lights} lumieres synchronisees", flush=True)
-            return True
-        elif success_count > 0:
-            print(f"⚠️ PARTIEL: {success_count}/{total_lights} lumieres synchronisees", flush=True)
-            return True
+        count = self.apply_to_lights(color)
+        if count == len(self.TARGET_LIGHT_IDS):
+            print("🎉 Toutes les lumières synchronisées !", flush=True)
+        elif count > 0:
+            print(f"⚠️ {count}/{len(self.TARGET_LIGHT_IDS)} lumières mises à jour", flush=True)
         else:
-            print(f"❌ ECHEC: Aucune lumiere synchronisee", flush=True)
-            return False
+            print("❌ Aucune lumière synchronisée", flush=True)
 
 def main():
-    """Fonction principale"""
-    print("=" * 55, flush=True)
-    print("🎵 HUE COLOR SYNC - HOME ASSISTANT API", flush=True)
-    print("=" * 55, flush=True)
-    
+    print("=" * 55)
+    print("🎵 HUE COLOR SYNC - AUTO CONFIG PAR NOM")
+    print("=" * 55)
     try:
-        syncer = HueColorSyncAPI()
-        result = syncer.sync()
-        
-        if result:
-            print("🎉 Synchronisation terminee!", flush=True)
-        else:
-            print("❌ Echec de la synchronisation", flush=True)
-            
+        hue = HueColorSyncAPI()
+        hue.sync()
     except Exception as e:
-        print(f"❌ ERREUR: {e}", flush=True)
+        print(f"❌ ERREUR GLOBALE: {e}", flush=True)
 
 if __name__ == "__main__":
     main()
