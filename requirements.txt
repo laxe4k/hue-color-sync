@@ -1,0 +1,4 @@
+selenium==4.15.2
+Pillow==10.1.0
+requests==2.31.0
+colorsys2==0.1.0
