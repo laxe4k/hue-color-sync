@@ -8,6 +8,7 @@ import sys
 import json
 import time
 
+
 class HueColorSyncAPI:
     def __init__(self):
         """Initialise avec config + détection des lumières uniquement"""
@@ -101,7 +102,10 @@ class HueColorSyncAPI:
                 is_on = light_info.get("state", {}).get("on", False)
                 tag = "#prise" if "plug" in type_ or "on/off" in type_ else "#lumière"
                 status = "🟢 ON" if is_on else "🔴 OFF"
-                print(f"  - {name} (ID: {light_id}) {status} [{light_info.get('type', '?')}] {tag}", flush=True)
+                print(
+                    f"  - {name} (ID: {light_id}) {status} [{light_info.get('type', '?')}] {tag}",
+                    flush=True,
+                )
 
                 if tag == "#lumière":
                     id_list.append(light_id)
@@ -134,13 +138,20 @@ class HueColorSyncAPI:
 
     def rgb_to_hue_xy(self, r, g, b):
         r, g, b = [v / 255.0 for v in (r, g, b)]
-        def gamma(c): return pow((c + 0.055) / 1.055, 2.4) if c > 0.04045 else c / 12.92
+
+        def gamma(c):
+            return pow((c + 0.055) / 1.055, 2.4) if c > 0.04045 else c / 12.92
+
         r, g, b = gamma(r), gamma(g), gamma(b)
-        X = r*0.6645 + g*0.1543 + b*0.1620
-        Y = r*0.2839 + g*0.6684 + b*0.0477
-        Z = r*0.0001 + g*0.0723 + b*0.9860
+        X = r * 0.6645 + g * 0.1543 + b * 0.1620
+        Y = r * 0.2839 + g * 0.6684 + b * 0.0477
+        Z = r * 0.0001 + g * 0.0723 + b * 0.9860
         total = X + Y + Z
-        return (round(X/total, 4), round(Y/total, 4)) if total > 0 else (0.3127, 0.3290)
+        return (
+            (round(X / total, 4), round(Y / total, 4))
+            if total > 0
+            else (0.3127, 0.3290)
+        )
 
     def apply_to_lights(self, rgb):
         x, y = self.rgb_to_hue_xy(*rgb)
@@ -172,6 +183,7 @@ class HueColorSyncAPI:
         else:
             print("❌ Aucune lumière synchronisée", flush=True)
 
+
 def main():
     print("=" * 55)
     print("🎵 HUE COLOR SYNC - LUMIÈRES UNIQUEMENT")
@@ -181,6 +193,7 @@ def main():
         hue.sync()
     except Exception as e:
         print(f"❌ ERREUR GLOBALE: {e}", flush=True)
+
 
 if __name__ == "__main__":
     main()

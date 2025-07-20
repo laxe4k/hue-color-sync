@@ -6,6 +6,7 @@ import json
 import time
 import sys
 
+
 def find_hue_bridge():
     print("🔍 Recherche du pont Philips Hue...")
     try:
@@ -14,13 +15,14 @@ def find_hue_bridge():
         bridges = response.json()
         if bridges:
             print(f"✅ Pont trouvé : {bridges[0]['internalipaddress']}")
-            return bridges[0]['internalipaddress']
+            return bridges[0]["internalipaddress"]
         else:
             print("❌ Aucun pont Hue trouvé via le service de découverte")
             return None
     except Exception as e:
         print(f"❌ Erreur lors de la recherche: {e}")
         return None
+
 
 def create_hue_user(bridge_ip):
     print(f"\n🔗 Connexion au pont Hue: {bridge_ip}")
@@ -43,6 +45,7 @@ def create_hue_user(bridge_ip):
     print("⏰ Timeout : Bouton non pressé")
     return None
 
+
 def fetch_lights(bridge_ip, username):
     url = f"http://{bridge_ip}/api/{username}/lights"
     try:
@@ -53,11 +56,13 @@ def fetch_lights(bridge_ip, username):
         print(f"❌ Erreur récupération des lumières : {e}")
         return None
 
+
 def categorize_device(light_info):
     type_ = light_info.get("type", "").lower()
     if "plug" in type_ or "on/off" in type_:
         return "plug"
     return "light"
+
 
 def build_device_list(lights_json):
     devices = []
@@ -67,17 +72,18 @@ def build_device_list(lights_json):
             "name": info.get("name", f"Lumière {light_id}"),
             "type": info.get("type", "Inconnu"),
             "on": info.get("state", {}).get("on", False),
-            "category": categorize_device(info)
+            "category": categorize_device(info),
         }
         devices.append(device)
     return devices
+
 
 def save_config(bridge_ip, username, lights_json):
     try:
         config = {
             "hue_bridge_ip": bridge_ip,
             "hue_username": username,
-            "devices": build_device_list(lights_json)
+            "devices": build_device_list(lights_json),
         }
         with open("hue_config.json", "w") as f:
             json.dump(config, f, indent=2)
@@ -87,6 +93,7 @@ def save_config(bridge_ip, username, lights_json):
         print(f"❌ Erreur lors de la sauvegarde: {e}")
         return False
 
+
 def load_config():
     try:
         with open("hue_config.json", "r") as f:
@@ -94,6 +101,7 @@ def load_config():
         return config.get("hue_bridge_ip"), config.get("hue_username")
     except:
         return None, None
+
 
 def main():
     print("🏠 Configuration Philips Hue pour Spotify Color Sync")
@@ -124,6 +132,7 @@ def main():
     else:
         print("❌ Échec récupération lumières")
         sys.exit(1)
+
 
 if __name__ == "__main__":
     main()

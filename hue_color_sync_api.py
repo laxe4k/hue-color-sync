@@ -8,6 +8,7 @@ import sys
 import json
 import time
 
+
 class HueColorSyncAPI:
     def __init__(self):
         """Initialise avec config dynamique + noms de lumières"""
@@ -131,13 +132,20 @@ class HueColorSyncAPI:
 
     def rgb_to_hue_xy(self, r, g, b):
         r, g, b = [v / 255.0 for v in (r, g, b)]
-        def gamma(c): return pow((c + 0.055) / 1.055, 2.4) if c > 0.04045 else c / 12.92
+
+        def gamma(c):
+            return pow((c + 0.055) / 1.055, 2.4) if c > 0.04045 else c / 12.92
+
         r, g, b = gamma(r), gamma(g), gamma(b)
-        X = r*0.6645 + g*0.1543 + b*0.1620
-        Y = r*0.2839 + g*0.6684 + b*0.0477
-        Z = r*0.0001 + g*0.0723 + b*0.9860
+        X = r * 0.6645 + g * 0.1543 + b * 0.1620
+        Y = r * 0.2839 + g * 0.6684 + b * 0.0477
+        Z = r * 0.0001 + g * 0.0723 + b * 0.9860
         total = X + Y + Z
-        return (round(X/total, 4), round(Y/total, 4)) if total > 0 else (0.3127, 0.3290)
+        return (
+            (round(X / total, 4), round(Y / total, 4))
+            if total > 0
+            else (0.3127, 0.3290)
+        )
 
     def apply_to_lights(self, rgb):
         x, y = self.rgb_to_hue_xy(*rgb)
@@ -162,9 +170,13 @@ class HueColorSyncAPI:
         if count == len(self.TARGET_LIGHT_IDS):
             print("🎉 Toutes les lumières synchronisées !", flush=True)
         elif count > 0:
-            print(f"⚠️ {count}/{len(self.TARGET_LIGHT_IDS)} lumières mises à jour", flush=True)
+            print(
+                f"⚠️ {count}/{len(self.TARGET_LIGHT_IDS)} lumières mises à jour",
+                flush=True,
+            )
         else:
             print("❌ Aucune lumière synchronisée", flush=True)
+
 
 def main():
     print("=" * 55)
@@ -175,6 +187,7 @@ def main():
         hue.sync()
     except Exception as e:
         print(f"❌ ERREUR GLOBALE: {e}", flush=True)
+
 
 if __name__ == "__main__":
     main()
