@@ -35,5 +35,6 @@ dist/
 Thumbs.db
 ehthumbs.db
 
-# Json et autres fichiers de configuration
+# Json et fichiers d'environnement
 *.json
+.env
