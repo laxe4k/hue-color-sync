@@ -15,7 +15,7 @@ class HueColorSyncAPI:
         self.HUE_IP, self.HUE_USERNAME = self.load_or_create_config()
         self.TARGET_LIGHT_NAMES = ["Lumière Décoratrice", "Lumière Chevet"]
         self.TARGET_LIGHT_IDS = self.get_light_ids_from_names(self.TARGET_LIGHT_NAMES)
-        self.API_URL = "http://192.168.1.9:8765/color"
+        self.API_URL = "http://192.168.1.9:8765/infos"
         self.verify_bridge_connection()
 
     def load_or_create_config(self):

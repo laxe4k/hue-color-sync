@@ -13,7 +13,7 @@ class HueColorSyncAPI:
     def __init__(self):
         """Initialise avec config + détection des lumières uniquement"""
         self.HUE_IP, self.HUE_USERNAME = self.load_or_create_config()
-        self.API_URL = "http://192.168.1.9:8765/color"
+        self.API_URL = "http://192.168.1.9:8765/infos"
         self.verify_bridge_connection()
         self.TARGET_LIGHT_IDS = self.get_all_light_ids_excluding_plugs()
 
