@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+import os
+import sys
+import time
+import requests
+from dotenv import load_dotenv
+from models.runner_normal import HueColorSyncAPI as NormalSync
+from models.runner_pause import HueColorSyncAPI as PauseSync
+
+load_dotenv()
+
+HA_URL = os.getenv("HA_URL")
+HA_TOKEN = os.getenv("HA_TOKEN")
+INFOS_URL = "http://192.168.1.9:8765/infos"
+
+HEADERS = {
+    "Authorization": f"Bearer {HA_TOKEN}",
+    "Content-Type": "application/json",
+}
+
+ENTITY_SYNC = "input_boolean.spotify_color_sync"
+ENTITY_PAUSE = "input_boolean.spotify_color_sync_pause"
+
+last_track_id = None
+warned_no_mode = False  # ⚠️ Ne pas spammer "aucun mode actif"
+
+def get_boolean_state(entity_id):
+    try:
+        res = requests.get(f"{HA_URL}/api/states/{entity_id}", headers=HEADERS, timeout=5)
+        if res.status_code == 200:
+            return res.json().get("state") == "on"
+    except Exception:
+        pass
+    return False
+
+def get_infos():
+    try:
+        res = requests.get(INFOS_URL, timeout=5)
+        if res.status_code == 200:
+            return res.json()
+    except Exception:
+        pass
+    return {}
+
+def main():
+    global last_track_id, warned_no_mode
+
+    print("▶️ Boucle principale Hue Color Sync", flush=True)
+
+    normal_api = NormalSync()
+    pause_api = PauseSync()
+
+    while True:
+        pause_mode = get_boolean_state(ENTITY_PAUSE)
+        normal_mode = get_boolean_state(ENTITY_SYNC)
+        infos = get_infos()
+
+        is_playing = infos.get("track", {}).get("is_playing", False)
+        track_id = infos.get("track", {}).get("id")
+
+        if is_playing:
+            if pause_mode:
+                warned_no_mode = False
+                pause_api.sync()
+            elif normal_mode:
+                warned_no_mode = False
+                normal_api.sync()
+            else:
+                if not warned_no_mode:
+                    print("⚠️ Aucun mode actif", flush=True)
+                    warned_no_mode = True
+
+            last_track_id = track_id
+
+        else:
+            if last_track_id != "__PAUSED__":
+                print("⏸ Musique en pause – détection", flush=True)
+                if pause_mode:
+                    print("⏸ Mode PAUSE → appliquer couleur Spotify une fois", flush=True)
+                    pause_api.sync()
+                elif normal_mode:
+                    print("⏸ Mode NORMAL → activation de la scène 'streaming'", flush=True)
+                    normal_api.activate_streaming_scene()
+                last_track_id = "__PAUSED__"
+            else:
+                continue
+
+        time.sleep(1)
+
+if __name__ == "__main__":
+    main()
