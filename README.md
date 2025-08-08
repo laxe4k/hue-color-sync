@@ -1,187 +1,152 @@
+# 🎵 Hue Color Sync – Philips Hue + API Couleur
 
-# 🎵 Hue Color Sync – Synchronisation Philips Hue & API Couleur
-
-> Synchronisez vos lumières Philips Hue avec une couleur dynamique issue d'une API personnalisée (Spotify, StreamDeck, etc).
+Synchronisez vos lumières Philips Hue avec une couleur dynamique récupérée via une API (ex: analyse Spotify). Orchestration en continu via Home Assistant pour activer les modes.
 
 ---
 
-## 🚀 Modes disponibles
+## 🚀 Modes
 
-### 🎯 Mode "Nom de lumières" (`hue_color_sync_api.py`)
-Synchronise uniquement les lumières Hue listées dans le script (`"Lumière Chevet"`, `"Lumière Décoratrice"`, etc).
+- 🎯 Mode NORMAL: applique la couleur Spotify sur une sélection de lumières.
+- ⏸ Mode PAUSE: applique la couleur Spotify à toutes les lumières (hors prises).
 
-### 🧠 Mode "Toutes lumières réelles" (`hue_color_sync_api_pause.py`)
-Détecte automatiquement toutes les **lumières physiques** (hors prises Hue) et applique la couleur à chacune.
+Le choix du mode est contrôlé par deux entités Home Assistant:
+- input_boolean.spotify_color_sync (mode NORMAL)
+- input_boolean.spotify_color_sync_pause (mode PAUSE)
 
 ---
 
 ## ⚙️ Fonctionnement
 
-1. **Récupération de la couleur** via une API personnalisée :
-   ```json
-   {
-     "status": "success",
-     "color": { "r": 255, "g": 128, "b": 64 }
-   }
-   ```
-2. **Conversion** RGB → format `xy` Philips Hue
-3. **Application** de la couleur sur chaque lumière cible
-4. **Logs** détaillés en console
+1) Récupère la couleur via l’API d’infos:
+```json
+{
+  "status": "success",
+  "color": { "r": 255, "g": 128, "b": 64 }
+}
+```
+2) Convertit RGB → coordonnées xy Hue
+3) Applique la couleur aux lumières cibles
+4) En pause: NORMAL active la scène "streaming", PAUSE applique la dernière couleur
 
 ---
 
-## 📦 Installation
+## 📦 Installation (local)
 
 ```bash
-git clone https://github.com/laxe4k/hue-color-sync.git
-cd hue-color-sync
 pip install -r requirements.txt
+python hue_setup.py   # génère hue_config.json (pont + utilisateur)
+python test_hue.py    # test connexion & couleur
 ```
 
 ---
 
-## ▶️ Utilisation rapide
-
-### 1. Configuration Hue
-
-Lancez le script de configuration pour détecter le pont Hue et générer le fichier `hue_config.json` :
+## ▶️ Lancement (local)
 
 ```bash
-python hue_setup.py
+python main.py
 ```
 
-### 2. Synchronisation
+- Le script lit HA_URL et HA_TOKEN depuis .env
+- Les modes sont pilotés par Home Assistant (voir ci-dessus)
 
-**Mode par nom :**
-```bash
-python hue_color_sync_api.py
-```
-
-**Mode toutes lumières :**
-```bash
-python hue_color_sync_api_pause.py
-```
-
-### 3. Diagnostic
-
-Testez la connexion Hue et la détection des lumières :
-```bash
-python test_hue.py
+Fichier .env attendu:
+```env
+HA_URL=http://192.168.1.3:8123
+HA_TOKEN=...token_long_vécu_HA...
 ```
 
 ---
 
-## 🐳 Exécution via Docker
+## 🐳 Docker / Compose
 
-```bash
-docker build -t hue-color-sync .
-docker run --env-file .env -v $(pwd)/hue_config.json:/app/hue_config.json hue-color-sync
+Deux options pour fournir la configuration Hue au conteneur.
+
+Option A – Monter un dossier et définir HUE_CONFIG_FILE (recommandé):
+```yaml
+version: '3.8'
+services:
+  hue-color-sync:
+    image: ghcr.io/laxe4k/hue-color-sync:latest
+    container_name: hue-color-sync
+    restart: unless-stopped
+    environment:
+      - HA_URL=http://192.168.1.3:8123
+      - HA_TOKEN=REPLACE_WITH_HA_LONG_LIVED_TOKEN
+      - HUE_CONFIG_FILE=/config/hue_config.json
+    volumes:
+      - /srv/hue-color-sync:/config:rw
 ```
+
+Option B – Monter directement le fichier (si l’image ne supporte pas HUE_CONFIG_FILE):
+```yaml
+version: '3.8'
+services:
+  hue-color-sync:
+    image: ghcr.io/laxe4k/hue-color-sync:latest
+    container_name: hue-color-sync
+    restart: unless-stopped
+    environment:
+      - HA_URL=http://192.168.1.3:8123
+      - HA_TOKEN=REPLACE_WITH_HA_LONG_LIVED_TOKEN
+    volumes:
+      - /srv/hue-color-sync/hue_config.json:/app/hue_config.json:rw
+```
+
+Notes:
+- Si la source du bind n’existe pas, Docker crée un dossier. Crée le fichier/dossier côté host avant de démarrer.
+- Windows (PowerShell) exemple dossier: `C:\srv\hue-color-sync:/config` et `HUE_CONFIG_FILE=/config/hue_config.json`.
+
+Commandes utiles:
+- Arrêter: `docker compose stop`
+- Supprimer stack: `docker compose down -v --remove-orphans`
 
 ---
 
-## 🔐 Fichier de configuration généré
+## 🔐 Fichiers de configuration
 
-Un fichier `hue_config.json` est créé automatiquement :
+- `hue_config.json` (généré par hue_setup.py):
 ```json
 {
   "hue_bridge_ip": "192.168.1.X",
   "hue_username": "gJxkz...FgI"
 }
 ```
+- `.env`: contient HA_URL et HA_TOKEN (ne pas committer)
 
 ---
 
-## 📁 Arborescence type
+## 🧪 Diagnostic
+
+```bash
+python test_hue.py
+```
+- Liste les lumières et pousse une couleur de test
+
+---
+
+## 📁 Arborescence
 
 ```
 .
-├── hue_color_sync_api.py
-├── hue_color_sync_api_pause.py
+├── main.py
 ├── hue_setup.py
 ├── test_hue.py
-├── hue_config.json
 ├── requirements.txt
 ├── Dockerfile
 ├── docker-compose.yml
-└── .gitignore
+└── hue_config.json
 ```
 
 ---
 
 ## ✨ TODO
 
-- [ ] Détection automatique du type de lumière dans le mode "par nom"
-- [ ] Ajout d'un mode boucle (rafraîchissement continu)
-- [ ] Support de plusieurs API / profils
+- [ ] Détection automatique du type de lumière en mode NORMAL
+- [ ] Rafraîchissement continu configurable
+- [ ] Support multi-profils d’API
 
 ---
 
 ## 📄 Licence
 
-Projet personnel, libre d’utilisation et de modification.  
-💙 Si tu apprécies : une étoile sur GitHub fait toujours plaisir !
-
-## 📦 Installation
-
-```bash
-pip install -r requirements.txt
-```
-
----
-
-## ▶️ Utilisation
-
-### 🎯 Mode "Nom de lumières"
-
-```bash
-python hue_color_sync_api.py
-```
-
-### 🧠 Mode "Auto toutes les lumières"
-
-```bash
-python hue_color_sync_api_pause.py
-```
-
----
-
-## 🧪 Tests / Diagnostic
-
-```bash
-python test_hue.py
-```
-
----
-
-## 🔐 Fichier de configuration
-
-Un fichier `hue_config.json` est automatiquement généré :
-```json
-{
-  "hue_bridge_ip": "192.168.1.X",
-  "hue_username": "gJxkz...FgI"
-}
-```
-
----
-
-## 📁 Arborescence typique
-
-```
-.
-├── hue_color_sync_api.py
-├── hue_color_sync_api_pause.py
-├── hue_setup.py
-├── test_hue.py
-├── hue_config.json
-├── requirements.txt
-└── .gitignore
-```
-
----
-
-## 📄 Licence
-
-Projet personnel, libre d’utilisation/modification.  
-💙 Si tu l’aimes : une étoile sur GitHub fait toujours plaisir.
+MIT – Voir `LICENSE`.
