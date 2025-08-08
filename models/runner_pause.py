@@ -7,6 +7,7 @@ import requests
 import sys
 import json
 import time
+import os
 
 class HueColorSyncAPI:
     def __init__(self):
@@ -16,9 +17,12 @@ class HueColorSyncAPI:
         self.TARGET_LIGHT_IDS = self.get_all_light_ids_excluding_plugs()
         self.last_color = None  # Pour éviter les logs inutiles
 
+    def _config_path(self):
+        return os.getenv("HUE_CONFIG_FILE", "hue_config.json")
+
     def load_or_create_config(self):
         try:
-            with open("hue_config.json", "r") as f:
+            with open(self._config_path(), "r") as f:
                 config = json.load(f)
             return config["hue_bridge_ip"], config["hue_username"]
         except:
@@ -61,7 +65,7 @@ class HueColorSyncAPI:
         return None
 
     def save_config(self, ip, username):
-        with open("hue_config.json", "w") as f:
+        with open(self._config_path(), "w") as f:
             json.dump({"hue_bridge_ip": ip, "hue_username": username}, f, indent=2)
 
     def verify_bridge_connection(self):
