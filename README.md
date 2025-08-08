@@ -132,9 +132,7 @@ python test_hue.py
 ├── hue_setup.py
 ├── test_hue.py
 ├── requirements.txt
-├── Dockerfile
-├── docker-compose.yml
-└── hue_config.json
+└── Dockerfile
 ```
 
 ---
