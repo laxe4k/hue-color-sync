@@ -23,6 +23,7 @@ venv/
 *.tmp
 
 # Jetons et configs sensibles
+docker-compose.yml
 hue_config.json
 token.json
 
