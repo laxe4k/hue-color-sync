@@ -73,6 +73,7 @@ def main():
             last_track_id = track_id
 
         else:
+            # Musique en pause: exécuter une seule action puis dormir normalement
             if last_track_id != "__PAUSED__":
                 print("⏸ Musique en pause – détection", flush=True)
                 if pause_mode:
@@ -82,8 +83,7 @@ def main():
                     print("⏸ Mode NORMAL → activation de la scène 'streaming'", flush=True)
                     normal_api.activate_streaming_scene()
                 last_track_id = "__PAUSED__"
-            else:
-                continue
+            # Sinon: déjà en pause, on ne refait rien cette boucle (mais on laisse le sleep)
 
         time.sleep(1)
 
