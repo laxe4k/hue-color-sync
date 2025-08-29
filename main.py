@@ -94,21 +94,26 @@ def main():
                 normal_api.sync_with_infos(infos)
             last_track_id = track_id
         else:
-            # Musique en pause: exécuter une seule action puis dormir normalement
-            if last_track_id != "__PAUSED__":
-                print("⏸ Musique en pause – détection", flush=True)
-                if pause_mode:
+            # Musique en pause
+            if pause_mode:
+                # Rafraîchissement continu de la couleur en mode PAUSE
+                if last_track_id != "__PAUSED__":
                     print(
-                        "⏸ Mode PAUSE → appliquer couleur Spotify une fois", flush=True
+                        "⏸ Musique en pause – mode PAUSE (rafraîchissement continu)",
+                        flush=True,
                     )
-                    pause_api.sync_with_infos(infos)
-                elif normal_mode:
+                    last_track_id = "__PAUSED__"
+                pause_api.sync_with_infos(infos)
+            elif normal_mode:
+                # Mode NORMAL: activer la scène une seule fois à l'entrée en pause
+                if last_track_id != "__PAUSED__":
                     print(
-                        "⏸ Mode NORMAL → activation de la scène 'streaming'", flush=True
+                        "⏸ Musique en pause – activation de la scène 'streaming'",
+                        flush=True,
                     )
                     normal_api.activate_streaming_scene()
-                last_track_id = "__PAUSED__"
-            # Sinon: déjà en pause, on ne refait rien cette boucle (mais on laisse le sleep)
+                    last_track_id = "__PAUSED__"
+            # Sinon: couvert par le gating en amont
 
         time.sleep(1)
 
