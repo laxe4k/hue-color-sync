@@ -56,8 +56,20 @@ def main():
     pause_api = PauseSync()
 
     while True:
+        # 1) Lire les états HA d'abord
         pause_mode = get_boolean_state(ENTITY_PAUSE)
         normal_mode = get_boolean_state(ENTITY_SYNC)
+
+        # 2) Si aucun mode actif, ne pas appeler l'API couleur
+        if not pause_mode and not normal_mode:
+            if not warned_no_mode:
+                print("⚠️ Aucun mode actif", flush=True)
+                warned_no_mode = True
+            time.sleep(1)
+            continue
+
+        # Au moins un mode est actif → on peut lire l'API
+        warned_no_mode = False
         infos = get_infos()
 
         is_playing = infos.get("track", {}).get("is_playing", False)
@@ -65,18 +77,10 @@ def main():
 
         if is_playing:
             if pause_mode:
-                warned_no_mode = False
                 pause_api.sync()
             elif normal_mode:
-                warned_no_mode = False
                 normal_api.sync()
-            else:
-                if not warned_no_mode:
-                    print("⚠️ Aucun mode actif", flush=True)
-                    warned_no_mode = True
-
             last_track_id = track_id
-
         else:
             # Musique en pause: exécuter une seule action puis dormir normalement
             if last_track_id != "__PAUSED__":
