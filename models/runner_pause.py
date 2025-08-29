@@ -9,64 +9,87 @@ import json
 import time
 import os
 
+
 class HueColorSyncAPI:
     def __init__(self):
         self.HUE_IP, self.HUE_USERNAME = self.load_or_create_config()
-        self.API_URL = "http://192.168.1.9:8765/infos"
+        self.API_URL = os.getenv("API_URL", "http://192.168.1.9:8765/infos")
         self.verify_bridge_connection()
         self.TARGET_LIGHT_IDS = self.get_all_light_ids_excluding_plugs()
         self.last_color = None  # Pour éviter les logs inutiles
 
+    # --- Gestion robuste de la configuration Hue ---
     def _config_path(self):
-        return os.getenv("HUE_CONFIG_FILE", "hue_config.json")
+        return os.getenv("HUE_CONFIG_FILE", os.path.abspath("hue_config.json"))
 
-    def load_or_create_config(self):
-        try:
-            with open(self._config_path(), "r") as f:
-                config = json.load(f)
-            return config["hue_bridge_ip"], config["hue_username"]
-        except:
-            return self.auto_configure()
+    def _local_config_path(self):
+        return os.path.abspath("hue_config.json")
 
-    def auto_configure(self):
-        bridge_ip = self.find_hue_bridge()
-        if not bridge_ip:
-            bridge_ip = input("🔧 IP du pont Hue: ").strip()
-            if not bridge_ip:
-                sys.exit("❌ IP obligatoire")
-        username = self.create_hue_user(bridge_ip)
-        if not username:
-            sys.exit("❌ Impossible de créer un utilisateur Hue")
-        self.save_config(bridge_ip, username)
-        return bridge_ip, username
-
-    def find_hue_bridge(self):
-        try:
-            response = requests.get("https://discovery.meethue.com/", timeout=10)
-            bridges = response.json()
-            return bridges[0]["internalipaddress"] if bridges else None
-        except:
-            return None
-
-    def create_hue_user(self, bridge_ip):
-        print("⚠️ Appuie sur le bouton du pont Hue !")
-        url = f"http://{bridge_ip}/api"
-        data = {"devicetype": "spotify_color_sync#auto"}
-        for _ in range(30):
-            try:
-                r = requests.post(url, json=data, timeout=5)
-                result = r.json()[0]
-                if "success" in result:
-                    return result["success"]["username"]
-                elif result.get("error", {}).get("type") == 101:
-                    time.sleep(1)
-            except:
-                pass
+    def _env_config(self):
+        ip = os.getenv("HUE_BRIDGE_IP")
+        user = os.getenv("HUE_USERNAME")
+        if ip and user:
+            return ip, user
         return None
 
+    def load_or_create_config(self):
+        cfg_path = self._config_path()
+
+        # 1) Lire chemin déclaré s'il existe
+        try:
+            if os.path.exists(cfg_path):
+                with open(cfg_path, "r") as f:
+                    data = json.load(f)
+                ip = data.get("hue_bridge_ip")
+                user = data.get("hue_username")
+                if ip and user:
+                    return ip, user
+        except Exception:
+            pass
+
+        # 2) Env direct
+        env_cfg = self._env_config()
+        if env_cfg:
+            return env_cfg
+
+        # 3) Fichier local
+        local_path = self._local_config_path()
+        if os.path.exists(local_path):
+            try:
+                with open(local_path, "r") as f:
+                    data = json.load(f)
+                ip = data.get("hue_bridge_ip")
+                user = data.get("hue_username")
+                if ip and user:
+                    return ip, user
+            except Exception:
+                pass
+
+        # 4) Auto-config + sauvegarde sûre
+        ip, user = self.auto_configure()
+        target_path = cfg_path
+        cfg_dir = os.path.dirname(cfg_path)
+        if cfg_dir and not os.path.exists(cfg_dir):
+            target_path = local_path
+        self._save_config_to_path(target_path, ip, user)
+        return ip, user
+
+    def _save_config_to_path(self, path, ip, username):
+        try:
+            d = os.path.dirname(path)
+            if d and not os.path.exists(d):
+                os.makedirs(d, exist_ok=True)
+            with open(path, "w") as f:
+                json.dump({"hue_bridge_ip": ip, "hue_username": username}, f, indent=2)
+        except Exception as e:
+            print(f"⚠️ Impossible d'enregistrer la config dans {path}: {e}", flush=True)
+
     def save_config(self, ip, username):
-        with open(self._config_path(), "w") as f:
-            json.dump({"hue_bridge_ip": ip, "hue_username": username}, f, indent=2)
+        path = self._config_path()
+        d = os.path.dirname(path)
+        if d and not os.path.exists(d):
+            path = self._local_config_path()
+        self._save_config_to_path(path, ip, username)
 
     def verify_bridge_connection(self):
         try:
@@ -84,7 +107,8 @@ class HueColorSyncAPI:
             r.raise_for_status()
             lights = r.json()
             return [
-                light_id for light_id, info in lights.items()
+                light_id
+                for light_id, info in lights.items()
                 if "plug" not in info.get("type", "").lower()
                 and "on/off" not in info.get("type", "").lower()
             ]
@@ -113,7 +137,11 @@ class HueColorSyncAPI:
         Y = r * 0.2839 + g * 0.6684 + b * 0.0477
         Z = r * 0.0001 + g * 0.0723 + b * 0.9860
         total = X + Y + Z
-        return (round(X / total, 4), round(Y / total, 4)) if total > 0 else (0.3127, 0.3290)
+        return (
+            (round(X / total, 4), round(Y / total, 4))
+            if total > 0
+            else (0.3127, 0.3290)
+        )
 
     def apply_to_lights(self, rgb):
         x, y = self.rgb_to_hue_xy(*rgb)

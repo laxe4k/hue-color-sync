@@ -11,7 +11,7 @@ load_dotenv()
 
 HA_URL = os.getenv("HA_URL")
 HA_TOKEN = os.getenv("HA_TOKEN")
-INFOS_URL = "http://192.168.1.9:8765/infos"
+API_URL = os.getenv("API_URL", "http://192.168.1.9:8765/infos")
 
 HEADERS = {
     "Authorization": f"Bearer {HA_TOKEN}",
@@ -24,23 +24,28 @@ ENTITY_PAUSE = "input_boolean.spotify_color_sync_pause"
 last_track_id = None
 warned_no_mode = False  # ⚠️ Ne pas spammer "aucun mode actif"
 
+
 def get_boolean_state(entity_id):
     try:
-        res = requests.get(f"{HA_URL}/api/states/{entity_id}", headers=HEADERS, timeout=5)
+        res = requests.get(
+            f"{HA_URL}/api/states/{entity_id}", headers=HEADERS, timeout=5
+        )
         if res.status_code == 200:
             return res.json().get("state") == "on"
     except Exception:
         pass
     return False
 
+
 def get_infos():
     try:
-        res = requests.get(INFOS_URL, timeout=5)
+        res = requests.get(API_URL, timeout=5)
         if res.status_code == 200:
             return res.json()
     except Exception:
         pass
     return {}
+
 
 def main():
     global last_track_id, warned_no_mode
@@ -77,15 +82,20 @@ def main():
             if last_track_id != "__PAUSED__":
                 print("⏸ Musique en pause – détection", flush=True)
                 if pause_mode:
-                    print("⏸ Mode PAUSE → appliquer couleur Spotify une fois", flush=True)
+                    print(
+                        "⏸ Mode PAUSE → appliquer couleur Spotify une fois", flush=True
+                    )
                     pause_api.sync()
                 elif normal_mode:
-                    print("⏸ Mode NORMAL → activation de la scène 'streaming'", flush=True)
+                    print(
+                        "⏸ Mode NORMAL → activation de la scène 'streaming'", flush=True
+                    )
                     normal_api.activate_streaming_scene()
                 last_track_id = "__PAUSED__"
             # Sinon: déjà en pause, on ne refait rien cette boucle (mais on laisse le sleep)
 
         time.sleep(1)
+
 
 if __name__ == "__main__":
     main()

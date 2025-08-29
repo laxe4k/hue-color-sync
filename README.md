@@ -46,13 +46,14 @@ python test_hue.py    # test connexion & couleur
 python main.py
 ```
 
-- Le script lit HA_URL et HA_TOKEN depuis .env
+- Le script lit HA_URL, HA_TOKEN et API_URL depuis .env
 - Les modes sont pilotés par Home Assistant (voir ci-dessus)
 
 Fichier .env attendu:
 ```env
 HA_URL=http://192.168.1.3:8123
 HA_TOKEN=...token_long_vécu_HA...
+API_URL=http://192.168.1.9:8765/infos
 ```
 
 ---
@@ -72,6 +73,7 @@ services:
     environment:
       - HA_URL=http://192.168.1.3:8123
       - HA_TOKEN=REPLACE_WITH_HA_LONG_LIVED_TOKEN
+      - API_URL=http://192.168.1.9:8765/infos
       - HUE_CONFIG_FILE=/config/hue_config.json
     volumes:
       - /srv/hue-color-sync:/config:rw
@@ -88,6 +90,7 @@ services:
     environment:
       - HA_URL=http://192.168.1.3:8123
       - HA_TOKEN=REPLACE_WITH_HA_LONG_LIVED_TOKEN
+      - API_URL=http://192.168.1.9:8765/infos
     volumes:
       - /srv/hue-color-sync/hue_config.json:/app/hue_config.json:rw
 ```
@@ -111,7 +114,7 @@ Commandes utiles:
   "hue_username": "gJxkz...FgI"
 }
 ```
-- `.env`: contient HA_URL et HA_TOKEN (ne pas committer)
+- `.env`: contient HA_URL, HA_TOKEN et API_URL (ne pas committer)
 
 ---
 
