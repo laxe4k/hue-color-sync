@@ -44,16 +44,22 @@ def get_boolean_state(entity_id):
 
 
 def get_infos():
+    """Retourne toujours un dict (peut être vide en cas d'erreur)."""
     global _INFOS_CACHE_DATA, _INFOS_CACHE_TS
     now = time.monotonic()
     if now - _INFOS_CACHE_TS < _INFOS_TTL:
-        return _INFOS_CACHE_DATA
+        return _INFOS_CACHE_DATA if isinstance(_INFOS_CACHE_DATA, dict) else {}
     try:
         res = SESSION.get(API_URL, timeout=5)
         if res.status_code == 200:
-            _INFOS_CACHE_DATA = res.json()
-            _INFOS_CACHE_TS = now
-            return _INFOS_CACHE_DATA
+            try:
+                data = res.json()
+                if isinstance(data, dict):
+                    _INFOS_CACHE_DATA = data
+                    _INFOS_CACHE_TS = now
+                    return _INFOS_CACHE_DATA
+            except Exception:
+                pass
     except Exception:
         pass
     return {}
@@ -83,15 +89,23 @@ def main():
         # Au moins un mode est actif → on peut lire l'API (max 1 fois par seconde via cache)
         warned_no_mode = False
         infos = get_infos()
+        if not isinstance(infos, dict):
+            infos = {}
 
         is_playing = infos.get("track", {}).get("is_playing", False)
         track_id = infos.get("track", {}).get("id")
 
         if is_playing:
             if pause_mode:
-                pause_api.sync_with_infos(infos)
+                try:
+                    pause_api.sync_with_infos(infos)
+                except Exception:
+                    pass
             elif normal_mode:
-                normal_api.sync_with_infos(infos)
+                try:
+                    normal_api.sync_with_infos(infos)
+                except Exception:
+                    pass
             last_track_id = track_id
         else:
             # Musique en pause
@@ -103,7 +117,10 @@ def main():
                         flush=True,
                     )
                     last_track_id = "__PAUSED__"
-                pause_api.sync_with_infos(infos)
+                try:
+                    pause_api.sync_with_infos(infos)
+                except Exception:
+                    pass
             elif normal_mode:
                 # Mode NORMAL: activer la scène une seule fois à l'entrée en pause
                 if last_track_id != "__PAUSED__":
@@ -111,7 +128,10 @@ def main():
                         "⏸ Musique en pause – activation de la scène 'streaming'",
                         flush=True,
                     )
-                    normal_api.activate_streaming_scene()
+                    try:
+                        normal_api.activate_streaming_scene()
+                    except Exception:
+                        pass
                     last_track_id = "__PAUSED__"
             # Sinon: couvert par le gating en amont
 

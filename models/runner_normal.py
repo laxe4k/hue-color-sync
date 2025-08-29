@@ -227,8 +227,10 @@ class HueColorSyncAPI:
         if not rgb:
             return
         try:
-            if getattr(self, "last_color", None) == rgb:
-                return
+            # Toujours appliquer pour garantir que les lumières se rallument (on=True),
+            # même si la couleur n'a pas changé. On limite juste le log.
+            if getattr(self, "last_color", None) != rgb:
+                print(f"🎨 Mode NORMAL → Couleur Spotify : {rgb}", flush=True)
             self.apply_to_lights(rgb)
             self.last_color = rgb
         except Exception:
