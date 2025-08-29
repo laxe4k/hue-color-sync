@@ -24,10 +24,16 @@ ENTITY_PAUSE = "input_boolean.spotify_color_sync_pause"
 last_track_id = None
 warned_no_mode = False  # ⚠️ Ne pas spammer "aucun mode actif"
 
+# Session HTTP partagée et cache d'infos pour 1s
+SESSION = requests.Session()
+_INFOS_CACHE_DATA = {}
+_INFOS_CACHE_TS = 0.0
+_INFOS_TTL = 1.0  # secondes
+
 
 def get_boolean_state(entity_id):
     try:
-        res = requests.get(
+        res = SESSION.get(
             f"{HA_URL}/api/states/{entity_id}", headers=HEADERS, timeout=5
         )
         if res.status_code == 200:
@@ -38,10 +44,16 @@ def get_boolean_state(entity_id):
 
 
 def get_infos():
+    global _INFOS_CACHE_DATA, _INFOS_CACHE_TS
+    now = time.monotonic()
+    if now - _INFOS_CACHE_TS < _INFOS_TTL:
+        return _INFOS_CACHE_DATA
     try:
-        res = requests.get(API_URL, timeout=5)
+        res = SESSION.get(API_URL, timeout=5)
         if res.status_code == 200:
-            return res.json()
+            _INFOS_CACHE_DATA = res.json()
+            _INFOS_CACHE_TS = now
+            return _INFOS_CACHE_DATA
     except Exception:
         pass
     return {}
@@ -68,7 +80,7 @@ def main():
             time.sleep(1)
             continue
 
-        # Au moins un mode est actif → on peut lire l'API
+        # Au moins un mode est actif → on peut lire l'API (max 1 fois par seconde via cache)
         warned_no_mode = False
         infos = get_infos()
 
@@ -77,9 +89,9 @@ def main():
 
         if is_playing:
             if pause_mode:
-                pause_api.sync()
+                pause_api.sync_with_infos(infos)
             elif normal_mode:
-                normal_api.sync()
+                normal_api.sync_with_infos(infos)
             last_track_id = track_id
         else:
             # Musique en pause: exécuter une seule action puis dormir normalement
@@ -89,7 +101,7 @@ def main():
                     print(
                         "⏸ Mode PAUSE → appliquer couleur Spotify une fois", flush=True
                     )
-                    pause_api.sync()
+                    pause_api.sync_with_infos(infos)
                 elif normal_mode:
                     print(
                         "⏸ Mode NORMAL → activation de la scène 'streaming'", flush=True

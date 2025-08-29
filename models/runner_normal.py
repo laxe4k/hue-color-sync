@@ -207,6 +207,33 @@ class HueColorSyncAPI:
             self.last_color = rgb
             self.apply_to_lights(rgb)
 
+    def _extract_rgb_from_infos(self, infos):
+        try:
+            c = (infos or {}).get("color") or (infos or {}).get("track", {}).get(
+                "color"
+            )
+            if not isinstance(c, dict):
+                return None
+            r, g, b = c.get("r"), c.get("g"), c.get("b")
+            if r is None or g is None or b is None:
+                return None
+            return int(r), int(g), int(b)
+        except Exception:
+            return None
+
+    def sync_with_infos(self, infos):
+        """Applique la couleur fournie par main sans requêter l’API couleur."""
+        rgb = self._extract_rgb_from_infos(infos)
+        if not rgb:
+            return
+        try:
+            if getattr(self, "last_color", None) == rgb:
+                return
+            self.apply_to_lights(rgb)
+            self.last_color = rgb
+        except Exception:
+            pass
+
 
 def main():
     print("=" * 55)
