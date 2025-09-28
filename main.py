@@ -89,7 +89,7 @@ def main():
         # Au moins un mode est actif → on peut lire l'API (max 1 fois par seconde via cache)
         warned_no_mode = False
         infos = get_infos()
-        if not isinstance(infos, dict):
+        if not isinstance(infos, dict) or infos is None:
             infos = {}
 
         is_playing = infos.get("track", {}).get("is_playing", False)
