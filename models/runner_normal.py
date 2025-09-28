@@ -9,6 +9,11 @@ import json
 import requests
 import time
 
+try:
+    from models.auto_config import auto_configure as interactive_auto_config
+except ImportError:  # pragma: no cover - exécution directe du script
+    from auto_config import auto_configure as interactive_auto_config
+
 
 class HueColorSyncAPI:
     def __init__(self):
@@ -96,6 +101,9 @@ class HueColorSyncAPI:
         if d and not os.path.exists(d):
             path = self._local_config_path()
         self._save_config_to_path(path, ip, username)
+
+    def auto_configure(self):
+        return interactive_auto_config("NORMAL")
 
     def verify_bridge_connection(self):
         try:
