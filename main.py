@@ -92,7 +92,11 @@ def main():
         if not isinstance(infos, dict):
             infos = {}
 
-        track_payload = infos.get("track") or {}
+        try:
+            track_payload = infos.get("track", {})
+        except AttributeError:
+            track_payload = {}
+
         if not isinstance(track_payload, dict):
             track_payload = {}
 
