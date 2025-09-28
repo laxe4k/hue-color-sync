@@ -10,14 +10,9 @@ except ImportError:  # pragma: no cover - module always present in repo
     find_hue_bridge = create_hue_user = None  # type: ignore
 
 
-def _ensure_interactive() -> None:
-    """Vérifie que l'exécution est interactive pour pouvoir poser des questions."""
+def _is_interactive() -> bool:
     stdin = getattr(sys, "stdin", None)
-    if not stdin or not stdin.isatty():
-        raise RuntimeError(
-            "Configuration Hue requise mais impossible d'interagir avec l'utilisateur. "
-            "Définissez les variables HUE_BRIDGE_IP et HUE_USERNAME ou lancez hue_setup.py."
-        )
+    return bool(stdin and hasattr(stdin, "isatty") and stdin.isatty())
 
 
 def _prompt(prompt: str) -> str:
@@ -45,23 +40,26 @@ def _validate_credentials(bridge_ip: str, username: str) -> None:
 
 def auto_configure(mode_label: str) -> Tuple[str, str]:
     """Assistant interactif réutilisable pour récupérer IP et utilisateur Hue."""
-    _ensure_interactive()
-
     print(
         f"⚙️  Configuration Hue automatique ({mode_label}) – aucune information trouvée.",
         flush=True,
     )
 
+    interactive = _is_interactive()
     bridge_ip = None
     if find_hue_bridge:
         try:
             bridge_ip = find_hue_bridge()
         except Exception:
             bridge_ip = None
-    if not bridge_ip:
+    if not bridge_ip and interactive:
         bridge_ip = _prompt("👉 Entrez l'IP du pont Hue : ")
     if not bridge_ip:
-        raise RuntimeError("IP du pont Hue manquante, configuration annulée.")
+        raise RuntimeError(
+            "Impossible de déterminer l'IP du pont Hue automatiquement. "
+            "Définissez les variables HUE_BRIDGE_IP et HUE_USERNAME ou exécutez "
+            "hue_setup.py depuis un terminal interactif."
+        )
 
     username = None
     if create_hue_user:
@@ -73,14 +71,15 @@ def auto_configure(mode_label: str) -> Tuple[str, str]:
             username = create_hue_user(bridge_ip)
         except Exception:
             username = None
-    if not username:
+    if not username and interactive:
         username = _prompt(
             "👉 Entrez le nom d'utilisateur Hue existant (token à 32 caractères) : "
         )
     if not username:
         raise RuntimeError(
-            "Utilisateur Hue manquant, configuration annulée. "
-            "Vous pouvez relancer hue_setup.py pour générer un token."
+            "Impossible de créer ou de récupérer automatiquement un utilisateur Hue. "
+            "Définissez HUE_BRIDGE_IP/HUE_USERNAME ou lancez hue_setup.py pour "
+            "générer un token, puis relancez le service."
         )
 
     _validate_credentials(bridge_ip, username)
