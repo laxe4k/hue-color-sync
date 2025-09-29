@@ -6,9 +6,9 @@ from typing import Optional, Tuple
 import requests
 
 try:
-    from hue_setup import find_hue_bridge, create_hue_user
+    from hue_setup import create_hue_user
 except ImportError:  # pragma: no cover - module always present in repo
-    find_hue_bridge = create_hue_user = None  # type: ignore
+    create_hue_user = None  # type: ignore
 
 
 def _is_interactive() -> bool:
@@ -18,6 +18,7 @@ def _is_interactive() -> bool:
 
 DISCOVERY_MAX_RETRIES = int(os.getenv("HUE_DISCOVERY_MAX_RETRIES", "5"))
 DISCOVERY_INITIAL_BACKOFF = float(os.getenv("HUE_DISCOVERY_BACKOFF", "2"))
+DISCOVERY_URL = os.getenv("HUE_DISCOVERY_URL", "https://discovery.meethue.com/")
 
 
 def _prompt(prompt: str) -> str:
@@ -27,40 +28,73 @@ def _prompt(prompt: str) -> str:
         return ""
 
 
-def _discover_bridge_with_retry() -> Optional[str]:
-    if not find_hue_bridge:
+class _DiscoveryRateLimited(Exception):
+    def __init__(self, retry_after: Optional[float] = None) -> None:
+        super().__init__("Rate limited by Hue discovery service")
+        self.retry_after = retry_after
+
+
+def _parse_retry_after(value: Optional[str]) -> Optional[float]:
+    if not value:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
         return None
 
+
+def _call_discovery_endpoint() -> Optional[str]:
+    response = requests.get(DISCOVERY_URL, timeout=10)
+    if response.status_code == 429:
+        retry_after = _parse_retry_after(response.headers.get("Retry-After"))
+        raise _DiscoveryRateLimited(retry_after)
+    response.raise_for_status()
+    data = response.json()
+    if isinstance(data, list):
+        for entry in data:
+            if isinstance(entry, dict):
+                ip = entry.get("internalipaddress")
+                if isinstance(ip, str) and ip:
+                    return ip
+    return None
+
+
+def _discover_bridge_with_retry() -> Optional[str]:
     backoff = DISCOVERY_INITIAL_BACKOFF
     last_error: Optional[Exception] = None
 
     for attempt in range(1, DISCOVERY_MAX_RETRIES + 1):
         try:
-            bridge_ip = find_hue_bridge()
+            bridge_ip = _call_discovery_endpoint()
             if bridge_ip:
+                print(f"✅ Pont Hue détecté : {bridge_ip}", flush=True)
                 return bridge_ip
             last_error = None
-        except requests.HTTPError as exc:  # type: ignore[attr-defined]
+        except _DiscoveryRateLimited as exc:
             last_error = exc
-            status = getattr(exc.response, "status_code", None)
-            if status == 429 and attempt < DISCOVERY_MAX_RETRIES:
-                wait = max(backoff, 1.0)
+            if attempt < DISCOVERY_MAX_RETRIES:
+                wait = exc.retry_after or backoff
+                wait = max(wait, 1.0)
                 print(
-                    f"⏳ Découverte Hue surchargée (429). Nouvelle tentative dans {wait:.0f}s...",
+                    f"⏳ Service Hue saturé (429). Nouvelle tentative dans {wait:.0f}s...",
                     flush=True,
                 )
                 time.sleep(wait)
-                backoff *= 2
+                backoff = max(backoff * 2, wait * 1.5)
                 continue
             break
         except Exception as exc:
             last_error = exc
+            if attempt < DISCOVERY_MAX_RETRIES:
+                wait = max(backoff, 1.0)
+                print(
+                    f"⚠️ Tentative {attempt}/{DISCOVERY_MAX_RETRIES} échouée ({exc}). Nouvelle tentative dans {wait:.0f}s...",
+                    flush=True,
+                )
+                time.sleep(wait)
+                backoff = min(backoff * 2, 60.0)
+                continue
             break
-
-        if attempt < DISCOVERY_MAX_RETRIES:
-            wait = max(backoff, 1.0)
-            time.sleep(wait)
-            backoff = min(backoff * 2, 60.0)
 
     if last_error:
         print(f"⚠️ Échec de la découverte Hue : {last_error}", flush=True)
