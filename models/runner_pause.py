@@ -8,6 +8,7 @@ import sys
 import json
 import time
 import os
+from pathlib import Path
 
 try:
     from models.auto_config import auto_configure as interactive_auto_config
@@ -24,11 +25,32 @@ class HueColorSyncAPI:
         self.last_color = None  # Pour éviter les logs inutiles
 
     # --- Gestion robuste de la configuration Hue ---
+    def _config_root(self) -> Path:
+        env_root = os.getenv("HUE_CONFIG_ROOT")
+        if env_root:
+            return Path(env_root).expanduser().resolve()
+        return Path(__file__).resolve().parent.parent
+
+    def _resolve_config_path(self, raw_path: str) -> Path:
+        path = Path(raw_path)
+        root = self._config_root()
+
+        if path.drive and not path.root in ("/", "\\"):
+            return path.resolve()
+
+        if path.is_absolute() and not path.drive:
+            path = Path(*path.parts[1:])
+
+        return (root / path).resolve()
+
     def _config_path(self):
-        return os.getenv("HUE_CONFIG_FILE", os.path.abspath("hue_config.json"))
+        raw_path = os.getenv("HUE_CONFIG_FILE")
+        if raw_path:
+            return str(self._resolve_config_path(raw_path))
+        return str(self._resolve_config_path("hue_config.json"))
 
     def _local_config_path(self):
-        return os.path.abspath("hue_config.json")
+        return str(self._resolve_config_path("hue_config.json"))
 
     def _env_config(self):
         ip = os.getenv("HUE_BRIDGE_IP")
@@ -39,6 +61,9 @@ class HueColorSyncAPI:
 
     def load_or_create_config(self):
         cfg_path = self._config_path()
+        cfg_dir = os.path.dirname(cfg_path)
+        if cfg_dir and not os.path.exists(cfg_dir):
+            os.makedirs(cfg_dir, exist_ok=True)
 
         # 1) Lire chemin déclaré s'il existe
         try:
@@ -72,11 +97,7 @@ class HueColorSyncAPI:
 
         # 4) Auto-config + sauvegarde sûre
         ip, user = self.auto_configure()
-        target_path = cfg_path
-        cfg_dir = os.path.dirname(cfg_path)
-        if cfg_dir and not os.path.exists(cfg_dir):
-            target_path = local_path
-        self._save_config_to_path(target_path, ip, user)
+        self._save_config_to_path(cfg_path, ip, user)
         return ip, user
 
     def _save_config_to_path(self, path, ip, username):
@@ -91,9 +112,9 @@ class HueColorSyncAPI:
 
     def save_config(self, ip, username):
         path = self._config_path()
-        d = os.path.dirname(path)
-        if d and not os.path.exists(d):
-            path = self._local_config_path()
+        cfg_dir = os.path.dirname(path)
+        if cfg_dir and not os.path.exists(cfg_dir):
+            os.makedirs(cfg_dir, exist_ok=True)
         self._save_config_to_path(path, ip, username)
 
     def auto_configure(self):

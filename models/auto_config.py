@@ -1,6 +1,9 @@
+import json
 import os
+import socket
 import sys
 import time
+from pathlib import Path
 from typing import Optional, Tuple
 
 import requests
@@ -18,7 +21,9 @@ def _is_interactive() -> bool:
 
 DISCOVERY_MAX_RETRIES = int(os.getenv("HUE_DISCOVERY_MAX_RETRIES", "5"))
 DISCOVERY_INITIAL_BACKOFF = float(os.getenv("HUE_DISCOVERY_BACKOFF", "2"))
+DISCOVERY_MAX_WAIT = float(os.getenv("HUE_DISCOVERY_MAX_WAIT", "30"))
 DISCOVERY_URL = os.getenv("HUE_DISCOVERY_URL", "https://discovery.meethue.com/")
+ALLOW_PROMPT = os.getenv("HUE_ALLOW_PROMPT", "0") == "1"
 
 
 def _prompt(prompt: str) -> str:
@@ -26,6 +31,40 @@ def _prompt(prompt: str) -> str:
         return input(prompt).strip()
     except EOFError:
         return ""
+
+
+def _config_root() -> Path:
+    env_root = os.getenv("HUE_CONFIG_ROOT")
+    if env_root:
+        return Path(env_root).expanduser().resolve()
+    return Path(__file__).resolve().parent.parent
+
+
+def _config_path() -> str:
+    raw = os.getenv("HUE_CONFIG_FILE", "hue_config.json")
+    path = Path(raw)
+    root = _config_root()
+
+    if path.drive and not path.root in ("/", "\\"):
+        return str(path.resolve())
+
+    if path.is_absolute() and not path.drive:
+        path = Path(*path.parts[1:])
+
+    return str((root / path).resolve())
+
+
+def _load_ip_from_config_file() -> Optional[str]:
+    try:
+        path = _config_path()
+        if not os.path.exists(path):
+            return None
+        with open(path, "r") as f:
+            data = json.load(f)
+        ip = data.get("hue_bridge_ip") if isinstance(data, dict) else None
+        return ip if isinstance(ip, str) and ip else None
+    except Exception:
+        return None
 
 
 class _DiscoveryRateLimited(Exception):
@@ -59,7 +98,7 @@ def _call_discovery_endpoint() -> Optional[str]:
     return None
 
 
-def _discover_bridge_with_retry() -> Optional[str]:
+def _discover_bridge_with_retry(allow_wait: bool = True) -> Optional[str]:
     backoff = DISCOVERY_INITIAL_BACKOFF
     last_error: Optional[Exception] = None
 
@@ -72,32 +111,82 @@ def _discover_bridge_with_retry() -> Optional[str]:
             last_error = None
         except _DiscoveryRateLimited as exc:
             last_error = exc
-            if attempt < DISCOVERY_MAX_RETRIES:
+            if allow_wait and attempt < DISCOVERY_MAX_RETRIES:
                 wait = exc.retry_after or backoff
                 wait = max(wait, 1.0)
+                wait = min(wait, DISCOVERY_MAX_WAIT)
                 print(
                     f"⏳ Service Hue saturé (429). Nouvelle tentative dans {wait:.0f}s...",
                     flush=True,
                 )
                 time.sleep(wait)
-                backoff = max(backoff * 2, wait * 1.5)
+                backoff = min(max(backoff * 2, wait * 1.5), DISCOVERY_MAX_WAIT)
                 continue
+            if not allow_wait:
+                print(
+                    "⏳ Service Hue saturé (429). Passage en saisie manuelle de l'IP.",
+                    flush=True,
+                )
             break
         except Exception as exc:
             last_error = exc
-            if attempt < DISCOVERY_MAX_RETRIES:
+            if allow_wait and attempt < DISCOVERY_MAX_RETRIES:
                 wait = max(backoff, 1.0)
+                wait = min(wait, DISCOVERY_MAX_WAIT)
                 print(
                     f"⚠️ Tentative {attempt}/{DISCOVERY_MAX_RETRIES} échouée ({exc}). Nouvelle tentative dans {wait:.0f}s...",
                     flush=True,
                 )
                 time.sleep(wait)
-                backoff = min(backoff * 2, 60.0)
+                backoff = min(backoff * 2, DISCOVERY_MAX_WAIT)
                 continue
+            if not allow_wait:
+                print(
+                    f"⚠️ Découverte Hue indisponible ({exc}). Passage en saisie manuelle de l'IP.",
+                    flush=True,
+                )
             break
 
     if last_error:
         print(f"⚠️ Échec de la découverte Hue : {last_error}", flush=True)
+    return None
+
+
+def _discover_bridge_locally(timeout: float = 3.0) -> Optional[str]:
+    msg = (
+        "M-SEARCH * HTTP/1.1\r\n"
+        "HOST: 239.255.255.250:1900\r\n"
+        'MAN: "ssdp:discover"\r\n'
+        "MX: 2\r\n"
+        "ST: upnp:rootdevice\r\n\r\n"
+    )
+    sock: Optional[socket.socket] = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        sock.settimeout(timeout)
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.sendto(msg.encode("utf-8"), ("239.255.255.250", 1900))
+        end_time = time.time() + timeout
+        while time.time() < end_time:
+            try:
+                data, addr = sock.recvfrom(1024)
+            except socket.timeout:
+                break
+            response = data.decode("utf-8", errors="ignore").lower()
+            if "ipbridge" in response or "philips hue" in response:
+                ip = addr[0]
+                if ip:
+                    print(f"✅ Pont Hue détecté localement : {ip}", flush=True)
+                    return ip
+    except Exception:
+        return None
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
     return None
 
 
@@ -134,15 +223,23 @@ def auto_configure(mode_label: str) -> Tuple[str, str]:
         flush=True,
     )
 
-    interactive = _is_interactive()
-    bridge_ip = _discover_bridge_with_retry()
-    if not bridge_ip and interactive:
-        bridge_ip = _prompt("👉 Entrez l'IP du pont Hue : ")
+    interactive = _is_interactive() and ALLOW_PROMPT
+    ip_hint = env_ip or _load_ip_from_config_file()
+    if not ip_hint:
+        print("🔎 Découverte locale du pont Hue...", flush=True)
+        ip_hint = _discover_bridge_locally()
+    bridge_ip = ip_hint
+    if not bridge_ip:
+        bridge_ip = _discover_bridge_with_retry(allow_wait=not interactive)
+    if not bridge_ip and ip_hint:
+        bridge_ip = ip_hint
+        print(f"ℹ️ Utilisation de l'IP Hue renseignée ({bridge_ip}).", flush=True)
     if not bridge_ip:
         raise RuntimeError(
-            "Impossible de déterminer l'IP du pont Hue automatiquement. "
-            "Définissez les variables HUE_BRIDGE_IP et HUE_USERNAME ou exécutez "
-            "hue_setup.py depuis un terminal interactif."
+            "Impossible de déterminer automatiquement l'IP du pont Hue. "
+            "Définissez HUE_BRIDGE_IP et HUE_USERNAME (ou montez hue_config.json) "
+            "puis relancez le service. Pour autoriser une saisie manuelle, définissez "
+            "HUE_ALLOW_PROMPT=1 et exécutez dans un terminal interactif."
         )
 
     username = None
