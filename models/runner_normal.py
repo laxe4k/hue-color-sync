@@ -27,24 +27,16 @@ class HueColorSyncAPI:
 
     # --- Gestion robuste de la configuration Hue ---
     def _config_root(self) -> Path:
-        env_root = os.getenv("HUE_CONFIG_ROOT")
-        if env_root:
-            return Path(env_root).expanduser().resolve()
-        return Path(__file__).resolve().parent.parent
+        return Path(os.getenv("HUE_CONFIG_ROOT", "/config"))
 
     def _resolve_config_path(self, raw_path: str) -> Path:
-        path = Path(raw_path)
-        root = self._config_root()
-
-        # Respect explicit drive/UNC paths
-        if path.drive and not path.root in ("/", "\\"):
-            return path.resolve()
-
-        # If path starts with / or \ (no drive), remap under project root
-        if path.is_absolute() and not path.drive:
-            path = Path(*path.parts[1:])
-
-        return (root / path).resolve()
+        p = Path(raw_path)
+        # Si chemin absolu, on le respecte tel quel
+        if p.is_absolute():
+            return p
+        # Sinon, base par défaut : /config (surchageable via HUE_CONFIG_ROOT)
+        root = Path(os.getenv("HUE_CONFIG_ROOT", "/config"))
+        return (root / p).resolve()
 
     def _config_path(self):
         """Chemin cible depuis l'env ou défaut local (toujours dans le projet par défaut)."""

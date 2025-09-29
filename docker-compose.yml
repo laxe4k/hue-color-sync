@@ -9,6 +9,7 @@ services:
       HA_TOKEN: "${HA_TOKEN}"
       API_URL: "${API_URL}"
       HUE_CONFIG_FILE: "/config/hue_config.json"
+      HUE_CONFIG_ROOT: "/config"
       HUE_BRIDGE_IP: "${HUE_BRIDGE_IP}"
     volumes:
       - /srv/hue-color-sync:/config

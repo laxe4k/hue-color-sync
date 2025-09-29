@@ -34,24 +34,22 @@ def _prompt(prompt: str) -> str:
 
 
 def _config_root() -> Path:
-    env_root = os.getenv("HUE_CONFIG_ROOT")
-    if env_root:
-        return Path(env_root).expanduser().resolve()
-    return Path(__file__).resolve().parent.parent
+    return Path(os.getenv("HUE_CONFIG_ROOT", "/config"))
+
+
+def _resolve_config_path(raw_path: str) -> Path:
+    p = Path(raw_path)
+    # Si chemin absolu, on le respecte tel quel
+    if p.is_absolute():
+        return p
+    # Sinon, base par défaut : /config (surchageable via HUE_CONFIG_ROOT)
+    root = Path(os.getenv("HUE_CONFIG_ROOT", "/config"))
+    return (root / p).resolve()
 
 
 def _config_path() -> str:
     raw = os.getenv("HUE_CONFIG_FILE", "hue_config.json")
-    path = Path(raw)
-    root = _config_root()
-
-    if path.drive and not path.root in ("/", "\\"):
-        return str(path.resolve())
-
-    if path.is_absolute() and not path.drive:
-        path = Path(*path.parts[1:])
-
-    return str((root / path).resolve())
+    return str(_resolve_config_path(raw))
 
 
 def _load_ip_from_config_file() -> Optional[str]:
