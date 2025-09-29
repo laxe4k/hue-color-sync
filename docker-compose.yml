@@ -1,0 +1,13 @@
+services:
+  hue-color-sync:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      HA_URL: "${HA_URL}"
+      HA_TOKEN: "${HA_TOKEN}"
+      API_URL: "${API_URL}"
+      HUE_CONFIG_FILE: "${HUE_CONFIG_FILE}"
+    volumes:
+      - /srv/hue-color-sync:/config:rw
