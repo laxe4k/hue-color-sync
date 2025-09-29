@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    container_name: "${container_name}"
     restart: unless-stopped
     environment:
       HA_URL: "${HA_URL}"
