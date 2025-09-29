@@ -11,4 +11,7 @@ services:
       HUE_CONFIG_FILE: "${HUE_CONFIG_FILE}"
       HUE_BRIDGE_IP: "${HUE_BRIDGE_IP}"
     volumes:
-      - /srv/hue-color-sync:/config:rw
+      - hue-color-sync:/config:rw
+
+volumes:
+  hue-color-sync:
