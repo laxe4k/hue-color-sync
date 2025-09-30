@@ -19,7 +19,12 @@ except ImportError:  # pragma: no cover - exécution directe du script
 class HueColorSyncAPI:
     def __init__(self):
         self.HUE_IP, self.HUE_USERNAME = self.load_or_create_config()
-        self.TARGET_LIGHT_NAMES = ["Lumière Décoratrice", "Lumière Chevet"]
+        env_names = os.getenv("HUE_LIGHT_NAMES", "")
+        self.TARGET_LIGHT_NAMES = [n.strip() for n in env_names.split(",") if n.strip()]
+        if not self.TARGET_LIGHT_NAMES:
+            sys.exit(
+                "❌ Aucune lumière cible définie. Ajoutez HUE_LIGHT_NAMES dans l'environnement."
+            )
         self.TARGET_LIGHT_IDS = self.get_light_ids_from_names(self.TARGET_LIGHT_NAMES)
         self.API_URL = os.getenv("API_URL", "http://192.168.1.9:8765/infos")
         self.verify_bridge_connection()
