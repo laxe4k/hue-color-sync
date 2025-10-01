@@ -20,6 +20,11 @@ class HueColorSyncAPI:
     def __init__(self):
         self.HUE_IP, self.HUE_USERNAME = self.load_or_create_config()
         env_names = os.getenv("HUE_LIGHT_NAMES", "")
+        raw_scene = os.getenv("HUE_SCENE_NAME")
+        if raw_scene is None:
+            self.HUE_SCENE_NAME = "streaming"
+        else:
+            self.HUE_SCENE_NAME = raw_scene.strip() or None
         self.TARGET_LIGHT_NAMES = [n.strip() for n in env_names.split(",") if n.strip()]
         if not self.TARGET_LIGHT_NAMES:
             sys.exit(
@@ -177,12 +182,18 @@ class HueColorSyncAPI:
             pass
 
     def activate_streaming_scene(self):
-        print("💡 Activation de la scène 'streaming' (mode NORMAL)", flush=True)
-        scene_id, group_id = self.get_scene_id_by_name("streaming")
+        scene_name = getattr(self, "HUE_SCENE_NAME", None)
+        if not scene_name:
+            print(
+                "ℹ️ Aucune scène par défaut configurée ; aucune activation.", flush=True
+            )
+            return
+        print(f"💡 Activation de la scène '{scene_name}' (mode NORMAL)", flush=True)
+        scene_id, group_id = self.get_scene_id_by_name(scene_name)
         if scene_id and group_id:
             self.activate_scene(group_id, scene_id)
         else:
-            print("⚠️ Scène 'streaming' introuvable", flush=True)
+            print(f"⚠️ Scène '{scene_name}' introuvable", flush=True)
 
     def get_spotify_data(self):
         try:

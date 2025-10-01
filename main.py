@@ -70,13 +70,33 @@ def main():
 
     print("▶️ Boucle principale Hue Color Sync", flush=True)
 
-    normal_api = NormalSync()
-    pause_api = PauseSync()
+    normal_api = None
+    pause_api = None
 
     while True:
         # 1) Lire les états HA d'abord
         pause_mode = get_boolean_state(ENTITY_PAUSE)
         normal_mode = get_boolean_state(ENTITY_SYNC)
+
+        # 1 bis) Instanciation paresseuse des modes actifs uniquement
+        if pause_mode and pause_api is None:
+            try:
+                pause_api = PauseSync()
+            except Exception as exc:
+                print(
+                    f"❌ Initialisation du mode PAUSE impossible: {exc}",
+                    flush=True,
+                )
+                pause_api = None
+        if normal_mode and normal_api is None:
+            try:
+                normal_api = NormalSync()
+            except Exception as exc:
+                print(
+                    f"❌ Initialisation du mode NORMAL impossible: {exc}",
+                    flush=True,
+                )
+                normal_api = None
 
         # 2) Si aucun mode actif, ne pas appeler l'API couleur
         if not pause_mode and not normal_mode:
@@ -104,12 +124,12 @@ def main():
         track_id = track_payload.get("id")
 
         if is_playing:
-            if pause_mode:
+            if pause_mode and pause_api:
                 try:
                     pause_api.sync_with_infos(infos)
                 except Exception:
                     pass
-            elif normal_mode:
+            elif normal_mode and normal_api:
                 try:
                     normal_api.sync_with_infos(infos)
                 except Exception:
@@ -117,7 +137,7 @@ def main():
             last_track_id = track_id
         else:
             # Musique en pause
-            if pause_mode:
+            if pause_mode and pause_api:
                 # Rafraîchissement continu de la couleur en mode PAUSE
                 if last_track_id != "__PAUSED__":
                     print(
@@ -129,13 +149,20 @@ def main():
                     pause_api.sync_with_infos(infos)
                 except Exception:
                     pass
-            elif normal_mode:
+            elif normal_mode and normal_api:
                 # Mode NORMAL: activer la scène une seule fois à l'entrée en pause
                 if last_track_id != "__PAUSED__":
-                    print(
-                        "⏸ Musique en pause – activation de la scène 'streaming'",
-                        flush=True,
-                    )
+                    scene_name = normal_api.HUE_SCENE_NAME
+                    if scene_name:
+                        print(
+                            f"⏸ Musique en pause – activation de la scène '{scene_name}'",
+                            flush=True,
+                        )
+                    else:
+                        print(
+                            "⏸ Musique en pause – aucune scène par défaut configurée",
+                            flush=True,
+                        )
                     try:
                         normal_api.activate_streaming_scene()
                     except Exception:
