@@ -7,18 +7,19 @@ import os
 import sys
 import json
 import requests
+import urllib3
 import time
-from pathlib import Path
 
-try:
-    from models.auto_config import auto_configure as interactive_auto_config
-except ImportError:  # pragma: no cover - exécution directe du script
-    from auto_config import auto_configure as interactive_auto_config
+# Désactiver les warnings SSL pour le certificat auto-signé du Hue Bridge
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
 class HueColorSyncAPI:
     def __init__(self):
-        self.HUE_IP, self.HUE_USERNAME = self.load_or_create_config()
+        self.HUE_IP, self.HUE_USERNAME = self.load_config()
+        self.is_bridge_pro = False
+        self.bridge_model = "unknown"
+        self.scheme = "http"  # Sera mis à jour par verify_bridge_connection
         env_names = os.getenv("HUE_LIGHT_NAMES", "")
         raw_scene = os.getenv("HUE_SCENE_NAME")
         if raw_scene is None:
@@ -30,119 +31,98 @@ class HueColorSyncAPI:
             sys.exit(
                 "❌ Aucune lumière cible définie. Ajoutez HUE_LIGHT_NAMES dans l'environnement."
             )
+        self.verify_bridge_connection()
         self.TARGET_LIGHT_IDS = self.get_light_ids_from_names(self.TARGET_LIGHT_NAMES)
         self.API_URL = os.getenv("API_URL", "http://192.168.1.9:8765/infos")
-        self.verify_bridge_connection()
         self.last_color = None
 
-    # --- Gestion robuste de la configuration Hue ---
-    def _config_root(self) -> Path:
-        return Path(os.getenv("HUE_CONFIG_ROOT", "/config"))
-
-    def _resolve_config_path(self, raw_path: str) -> Path:
-        p = Path(raw_path)
-        # Si chemin absolu, on le respecte tel quel
-        if p.is_absolute():
-            return p
-        # Sinon, base par défaut : /config (surchageable via HUE_CONFIG_ROOT)
-        root = Path(os.getenv("HUE_CONFIG_ROOT", "/config"))
-        return (root / p).resolve()
-
-    def _config_path(self):
-        """Chemin cible depuis l'env ou défaut local (toujours dans le projet par défaut)."""
-        raw_path = os.getenv("HUE_CONFIG_FILE")
-        if raw_path:
-            return str(self._resolve_config_path(raw_path))
-        return str(self._resolve_config_path("hue_config.json"))
-
-    def _local_config_path(self):
-        return str(self._resolve_config_path("hue_config.json"))
-
-    def _env_config(self):
+    def load_config(self):
+        """Charge la config depuis env ou fichier - PAS d'auto-config ici"""
+        # 1) Variables d'environnement
         ip = os.getenv("HUE_BRIDGE_IP")
         user = os.getenv("HUE_USERNAME")
         if ip and user:
             return ip, user
-        return None
 
-    def load_or_create_config(self):
-        cfg = None
-        cfg_path = self._config_path()
-        cfg_dir = os.path.dirname(cfg_path)
-        if cfg_dir and not os.path.exists(cfg_dir):
-            os.makedirs(cfg_dir, exist_ok=True)
-
-        # 1) Si le fichier indiqué existe, le lire
+        # 2) Fichier config/hue_config.json
         try:
-            if os.path.exists(cfg_path):
-                with open(cfg_path, "r") as f:
-                    data = json.load(f)
-                ip = data.get("hue_bridge_ip")
-                user = data.get("hue_username")
-                if ip and user:
-                    return ip, user
+            with open("config/hue_config.json", "r") as f:
+                data = json.load(f)
+            ip = data.get("hue_bridge_ip")
+            user = data.get("hue_username")
+            if ip and user:
+                return ip, user
         except Exception:
             pass
 
-        # 2) Variables d'environnement directes
-        env_cfg = self._env_config()
-        if env_cfg:
-            return env_cfg
-
-        # 3) Fichier local de secours
-        local_path = self._local_config_path()
-        if os.path.exists(local_path):
-            try:
-                with open(local_path, "r") as f:
-                    data = json.load(f)
-                ip = data.get("hue_bridge_ip")
-                user = data.get("hue_username")
-                if ip and user:
-                    return ip, user
-            except Exception:
-                pass
-
-        # 4) Auto-config (interaction). À l'enregistrement, éviter d'écrire dans un dossier inexistant
-        ip, user = self.auto_configure()
-
-        # Toujours respecter le chemin cible (création du dossier si besoin)
-        self._save_config_to_path(cfg_path, ip, user)
-        return ip, user
-
-    def _save_config_to_path(self, path, ip, username):
-        try:
-            d = os.path.dirname(path)
-            if d and not os.path.exists(d):
-                os.makedirs(d, exist_ok=True)
-            with open(path, "w") as f:
-                json.dump({"hue_bridge_ip": ip, "hue_username": username}, f, indent=2)
-        except Exception as e:
-            print(f"⚠️ Impossible d'enregistrer la config dans {path}: {e}", flush=True)
-
-    def save_config(self, ip, username):
-        """Compat: utilise le chemin calculé mais bascule en local si dossier manquant."""
-        path = self._config_path()
-        cfg_dir = os.path.dirname(path)
-        if cfg_dir and not os.path.exists(cfg_dir):
-            os.makedirs(cfg_dir, exist_ok=True)
-        self._save_config_to_path(path, ip, username)
-
-    def auto_configure(self):
-        return interactive_auto_config("NORMAL")
+        # 3) Erreur si rien trouvé
+        raise RuntimeError("Configuration Hue introuvable")
 
     def verify_bridge_connection(self):
-        try:
-            url = f"http://{self.HUE_IP}/api/{self.HUE_USERNAME}/config"
-            r = requests.get(url, timeout=5)
-            if r.status_code != 200:
-                raise Exception(f"Code HTTP: {r.status_code}")
-        except Exception as e:
-            sys.exit(f"❌ Connexion au pont Hue impossible: {e}")
+        # Essayer HTTP puis HTTPS
+        for scheme in ["http", "https"]:
+            try:
+                url = f"{scheme}://{self.HUE_IP}/api/{self.HUE_USERNAME}/config"
+                r = requests.get(url, timeout=5, verify=False)
+                if r.status_code == 200:
+                    config = r.json()
+                    self.bridge_model = config.get("modelid", "unknown")
+                    self.scheme = scheme
+                    # BSB002 = Bridge Pro, BSB003 = Bridge v3 (aussi pro)
+                    self.is_bridge_pro = self.bridge_model in ["BSB002", "BSB003"]
+                    # API v2 requiert HTTPS pour les PUT
+                    if self.is_bridge_pro:
+                        self.scheme = "https"
+                        print(
+                            f"✅ Hue Bridge Pro détecté (modèle: {self.bridge_model}, HTTPS pour API v2)",
+                            flush=True,
+                        )
+                    else:
+                        print(
+                            f"✅ Hue Bridge Standard détecté (modèle: {self.bridge_model}, {scheme.upper()})",
+                            flush=True,
+                        )
+                    return
+            except Exception:
+                continue
+        raise Exception("Impossible de se connecter au pont Hue")
 
     def get_light_ids_from_names(self, names):
         try:
-            url = f"http://{self.HUE_IP}/api/{self.HUE_USERNAME}/lights"
-            response = requests.get(url, timeout=5)
+            # Essayer d'abord l'API v2 pour Bridge Pro
+            if self.is_bridge_pro:
+                url_v2 = f"{self.scheme}://{self.HUE_IP}/clip/v2/resource/light"
+                headers = {"hue-application-key": self.HUE_USERNAME}
+                try:
+                    response = requests.get(
+                        url_v2, headers=headers, timeout=5, verify=False
+                    )
+                    if response.status_code == 200:
+                        lights_data = response.json()
+                        if "data" in lights_data:
+                            light_ids = []
+                            for light in lights_data["data"]:
+                                light_name = (
+                                    light.get("metadata", {})
+                                    .get("name", "")
+                                    .strip()
+                                    .lower()
+                                )
+                                if light_name in [n.strip().lower() for n in names]:
+                                    # Pour API v2, on garde l'ID complet
+                                    light_ids.append(light.get("id"))
+                            if light_ids:
+                                print(
+                                    f"✅ Lumières trouvées via API v2: {len(light_ids)}",
+                                    flush=True,
+                                )
+                                return light_ids
+                except Exception as e_v2:
+                    print(f"⚠️ API v2 échouée, tentative API v1: {e_v2}", flush=True)
+
+            # Fallback sur API v1 (bridge standard ou si v2 échoue)
+            url = f"{self.scheme}://{self.HUE_IP}/api/{self.HUE_USERNAME}/lights"
+            response = requests.get(url, timeout=5, verify=False)
             response.raise_for_status()
             lights = response.json()
             return [
@@ -156,8 +136,32 @@ class HueColorSyncAPI:
 
     def get_scene_id_by_name(self, name):
         try:
-            url = f"http://{self.HUE_IP}/api/{self.HUE_USERNAME}/scenes"
-            res = requests.get(url, timeout=5)
+            # Essayer d'abord l'API v2 pour Bridge Pro
+            if self.is_bridge_pro:
+                url_v2 = f"{self.scheme}://{self.HUE_IP}/clip/v2/resource/scene"
+                headers = {"hue-application-key": self.HUE_USERNAME}
+                try:
+                    res = requests.get(url_v2, headers=headers, timeout=5, verify=False)
+                    if res.status_code == 200:
+                        scenes_data = res.json()
+                        if "data" in scenes_data:
+                            for scene in scenes_data["data"]:
+                                scene_name = (
+                                    scene.get("metadata", {})
+                                    .get("name", "")
+                                    .strip()
+                                    .lower()
+                                )
+                                if scene_name == name.strip().lower():
+                                    scene_id = scene.get("id")
+                                    group_id = scene.get("group", {}).get("rid", "0")
+                                    return scene_id, group_id
+                except Exception:
+                    pass
+
+            # Fallback API v1
+            url = f"{self.scheme}://{self.HUE_IP}/api/{self.HUE_USERNAME}/scenes"
+            res = requests.get(url, timeout=5, verify=False)
             if res.status_code == 200:
                 scenes = res.json()
                 for scene_id, scene_data in scenes.items():
@@ -172,10 +176,29 @@ class HueColorSyncAPI:
 
     def activate_scene(self, group_id, scene_id):
         try:
-            url = (
-                f"http://{self.HUE_IP}/api/{self.HUE_USERNAME}/groups/{group_id}/action"
-            )
-            res = requests.put(url, json={"scene": scene_id}, timeout=5)
+            # Essayer d'abord l'API v2 pour Bridge Pro
+            if self.is_bridge_pro:
+                url_v2 = (
+                    f"{self.scheme}://{self.HUE_IP}/clip/v2/resource/scene/{scene_id}"
+                )
+                headers = {"hue-application-key": self.HUE_USERNAME}
+                try:
+                    res = requests.put(
+                        url_v2,
+                        headers=headers,
+                        json={"recall": {"action": "active"}},
+                        timeout=5,
+                        verify=False,
+                    )
+                    if res.status_code in [200, 207]:
+                        print(f"🌙 Scène activée (API v2): {scene_id}", flush=True)
+                        return
+                except Exception:
+                    pass
+
+            # Fallback API v1
+            url = f"{self.scheme}://{self.HUE_IP}/api/{self.HUE_USERNAME}/groups/{group_id}/action"
+            res = requests.put(url, json={"scene": scene_id}, timeout=5, verify=False)
             if res.status_code == 200:
                 print(f"🌙 Scène activée : {scene_id} (groupe {group_id})", flush=True)
         except:
@@ -227,9 +250,33 @@ class HueColorSyncAPI:
         x, y = self.rgb_to_hue_xy(*rgb)
         for light_id in self.TARGET_LIGHT_IDS:
             try:
-                url = f"http://{self.HUE_IP}/api/{self.HUE_USERNAME}/lights/{light_id}/state"
+                # Essayer d'abord l'API v2 pour Bridge Pro
+                if self.is_bridge_pro:
+                    url_v2 = f"{self.scheme}://{self.HUE_IP}/clip/v2/resource/light/{light_id}"
+                    headers = {"hue-application-key": self.HUE_USERNAME}
+                    data_v2 = {
+                        "on": {"on": True},
+                        "color": {"xy": {"x": x, "y": y}},
+                        "dimming": {"brightness": 100.0},
+                        "dynamics": {"duration": 1000},  # 1 seconde en ms
+                    }
+                    try:
+                        res = requests.put(
+                            url_v2,
+                            headers=headers,
+                            json=data_v2,
+                            timeout=5,
+                            verify=False,
+                        )
+                        if res.status_code in [200, 207]:
+                            continue
+                    except Exception:
+                        pass
+
+                # Fallback API v1
+                url = f"{self.scheme}://{self.HUE_IP}/api/{self.HUE_USERNAME}/lights/{light_id}/state"
                 data = {"on": True, "xy": [x, y], "bri": 254, "transitiontime": 10}
-                requests.put(url, json=data, timeout=5)
+                requests.put(url, json=data, timeout=5, verify=False)
             except:
                 pass
 
