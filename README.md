@@ -1,153 +1,205 @@
-# 🎵 Hue Color Sync – Philips Hue + API Couleur
+# 🎵 Hue Color Sync
 
-Synchronisez vos lumières Philips Hue avec une couleur dynamique récupérée via une API (ex: analyse Spotify). Orchestration en continu via Home Assistant pour activer les modes.
+Synchronisez vos lumières Philips Hue avec les couleurs de votre musique Spotify en temps réel. Compatible avec tous les Hue Bridge (Standard, Pro, v3).
 
----
+## ✨ Fonctionnalités
 
-## 🚀 Modes
+- 🎨 **Synchronisation couleur** en temps réel avec Spotify
+- 🌉 **Auto-configuration** du Hue Bridge au premier lancement
+- 🔒 **Support HTTPS** pour les Bridge Pro/v3 (BSB002, BSB003)
+- 🏠 **Intégration Home Assistant** pour le contrôle des modes
+- 🐳 **Docker ready** avec support des volumes
 
-- 🎯 Mode NORMAL: applique la couleur Spotify sur une sélection de lumières.
-- ⏸ Mode PAUSE: applique la couleur Spotify à toutes les lumières (hors prises).
+## 🚀 Modes de fonctionnement
 
-Le choix du mode est contrôlé par deux entités Home Assistant:
-- input_boolean.spotify_color_sync (mode NORMAL)
-- input_boolean.spotify_color_sync_pause (mode PAUSE)
+| Mode | Description | Comportement en pause |
+|------|-------------|----------------------|
+| **NORMAL** | Lumières sélectionnées uniquement | Active la scène configurée |
+| **PAUSE** | Toutes les lumières (hors prises) | Maintient la dernière couleur |
 
----
+Les modes sont contrôlés via Home Assistant :
+- `input_boolean.spotify_color_sync` → Mode NORMAL
+- `input_boolean.spotify_color_sync_pause` → Mode PAUSE
 
-## ⚙️ Fonctionnement
+## 📦 Installation
 
-1) Récupère la couleur via l’API d’infos:
-```json
-{
-  "status": "success",
-  "color": { "r": 255, "g": 128, "b": 64 }
-}
-```
-2) Convertit RGB → coordonnées xy Hue
-3) Applique la couleur aux lumières cibles
-4) En pause: NORMAL active la scène "streaming", PAUSE applique la dernière couleur
+### Prérequis
 
----
+- Python 3.10+
+- Philips Hue Bridge (Standard, Pro ou v3)
+- Home Assistant (pour le contrôle des modes)
+- Compte [MelodyHue](https://melodyhue.com) pour l'API couleur
 
-## 📦 Installation (local)
+### Installation locale
 
 ```bash
+git clone https://github.com/laxe4k/hue-color-sync.git
+cd hue-color-sync
 pip install -r requirements.txt
-python hue_setup.py   # génère hue_config.json (pont + utilisateur)
-python test_hue.py    # test connexion & couleur
 ```
 
----
+## ⚙️ Configuration
 
-## ▶️ Lancement (local)
+### Variables d'environnement
+
+Créez un fichier `.env` à la racine :
+
+```env
+# Home Assistant
+HA_URL=http://192.168.1.3:8123
+HA_TOKEN=votre_token_ha_longue_duree
+
+# API Couleur (MelodyHue)
+API_URL=https://melodyhue.com/developer/api/VOTRE_CLE/infos
+
+# Hue Bridge (optionnel - auto-détecté sinon)
+HUE_BRIDGE_IP=192.168.1.6
+
+# Mode NORMAL - Lumières cibles (obligatoire pour ce mode)
+HUE_LIGHT_NAMES=Lumière salon, Lumière chambre, Lumière bureau
+
+# Scène à activer en pause (optionnel, défaut: "streaming")
+HUE_SCENE_NAME=streaming
+# Laisser vide pour ne rien faire en pause :
+# HUE_SCENE_NAME=
+```
+
+### Configuration Hue Bridge
+
+Au premier lancement, si aucune configuration n'existe :
+
+1. Le script recherche automatiquement le Bridge sur le réseau
+2. Vous avez 30 secondes pour appuyer sur le bouton du Bridge
+3. La configuration est sauvegardée dans `config/hue_config.json`
+
+```json
+{
+  "hue_bridge_ip": "192.168.1.6",
+  "hue_username": "gJxkz...FgI"
+}
+```
+
+## ▶️ Utilisation
+
+### Lancement local
 
 ```bash
 python main.py
 ```
 
-- Le script lit HA_URL, HA_TOKEN et API_URL depuis .env
-- Les modes sont pilotés par Home Assistant (voir ci-dessus)
+### Avec Docker Compose
 
-Fichier .env attendu:
-```env
-HA_URL=http://192.168.1.3:8123
-HA_TOKEN=...token_long_vécu_HA...
-API_URL=http://192.168.1.9:8765/infos
-```
-
----
-
-## 🐳 Docker / Compose
-
-Deux options pour fournir la configuration Hue au conteneur.
-
-Option A – Monter un dossier et définir HUE_CONFIG_FILE (recommandé):
 ```yaml
-version: '3.8'
 services:
   hue-color-sync:
     image: ghcr.io/laxe4k/hue-color-sync:latest
     container_name: hue-color-sync
     restart: unless-stopped
     environment:
-      - HA_URL=http://192.168.1.3:8123
-      - HA_TOKEN=REPLACE_WITH_HA_LONG_LIVED_TOKEN
-      - API_URL=http://192.168.1.9:8765/infos
-      - HUE_CONFIG_FILE=/config/hue_config.json
+      HA_URL: "http://192.168.1.3:8123"
+      HA_TOKEN: "votre_token_ha"
+      API_URL: "https://melodyhue.com/developer/api/VOTRE_CLE/infos"
+      HUE_BRIDGE_IP: "192.168.1.6"
+      HUE_LIGHT_NAMES: "Lumière salon, Lumière chambre"
+      HUE_SCENE_NAME: "streaming"
     volumes:
-      - /srv/hue-color-sync:/config:rw
+      - ./config:/config
 ```
 
-Option B – Monter directement le fichier (si l’image ne supporte pas HUE_CONFIG_FILE):
+```bash
+docker compose up -d
+```
+
+## 🏠 Configuration Home Assistant
+
+Ajoutez ces helpers dans Home Assistant :
+
 ```yaml
-version: '3.8'
-services:
-  hue-color-sync:
-    image: ghcr.io/laxe4k/hue-color-sync:latest
-    container_name: hue-color-sync
-    restart: unless-stopped
-    environment:
-      - HA_URL=http://192.168.1.3:8123
-      - HA_TOKEN=REPLACE_WITH_HA_LONG_LIVED_TOKEN
-      - API_URL=http://192.168.1.9:8765/infos
-    volumes:
-      - /srv/hue-color-sync/hue_config.json:/app/hue_config.json:rw
+# configuration.yaml ou via l'UI
+input_boolean:
+  spotify_color_sync:
+    name: "Spotify Color Sync"
+    icon: mdi:palette
+  spotify_color_sync_pause:
+    name: "Spotify Color Sync (Pause)"
+    icon: mdi:palette-outline
 ```
 
-Notes:
-- Si la source du bind n’existe pas, Docker crée un dossier. Crée le fichier/dossier côté host avant de démarrer.
-- Windows (PowerShell) exemple dossier: `C:\srv\hue-color-sync:/config` et `HUE_CONFIG_FILE=/config/hue_config.json`.
+### Exemple d'automatisation
 
-Commandes utiles:
-- Arrêter: `docker compose stop`
-- Supprimer stack: `docker compose down -v --remove-orphans`
-
----
-
-## 🔐 Fichiers de configuration
-
-- `hue_config.json` (généré par hue_setup.py):
-```json
-{
-  "hue_bridge_ip": "192.168.1.X",
-  "hue_username": "gJxkz...FgI"
-}
+```yaml
+automation:
+  - alias: "Activer sync couleur quand Spotify joue"
+    trigger:
+      - platform: state
+        entity_id: media_player.spotify
+        to: "playing"
+    action:
+      - service: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.spotify_color_sync
 ```
-- `.env`: contient HA_URL, HA_TOKEN et API_URL (ne pas committer)
 
----
+## 🔧 Bridges supportés
 
-## 🧪 Diagnostic
+| Modèle | Model ID | Protocole | API |
+|--------|----------|-----------|-----|
+| Bridge Standard | BSB001 | HTTP | v1 |
+| Bridge Pro | BSB002 | HTTPS | v2 |
+| Bridge v3 | BSB003 | HTTPS | v2 |
+
+Le script détecte automatiquement le type de Bridge et utilise le bon protocole.
+
+## 📁 Structure du projet
+
+```
+hue-color-sync/
+├── main.py              # Point d'entrée principal
+├── models/
+│   ├── runner_normal.py # Mode NORMAL
+│   └── runner_pause.py  # Mode PAUSE
+├── config/
+│   └── hue_config.json  # Configuration Hue (généré)
+├── .env                 # Variables d'environnement
+├── docker-compose.yml
+├── Dockerfile
+└── requirements.txt
+```
+
+## 🧪 Test de connexion
 
 ```bash
 python test_hue.py
 ```
-- Liste les lumières et pousse une couleur de test
 
----
+Ce script :
+- Vérifie la connexion au Bridge
+- Liste les lumières disponibles
+- Teste l'application d'une couleur
 
-## 📁 Arborescence
+## 🐛 Dépannage
 
-```
-.
-├── main.py
-├── hue_setup.py
-├── test_hue.py
-├── requirements.txt
-└── Dockerfile
-```
+### Erreur SSL Certificate
 
----
+Le Bridge Pro/v3 utilise un certificat auto-signé. Le script désactive automatiquement la vérification SSL pour les requêtes vers le Bridge.
 
-## ✨ TODO
+### "Configuration Hue introuvable"
 
-- [ ] Détection automatique du type de lumière en mode NORMAL
-- [ ] Rafraîchissement continu configurable
-- [ ] Support multi-profils d’API
+1. Vérifiez que `HUE_BRIDGE_IP` est correct dans `.env`
+2. Ou supprimez `config/hue_config.json` pour relancer l'auto-configuration
+3. Appuyez sur le bouton du Bridge dans les 30 secondes
 
----
+### Les lumières ne changent pas de couleur
+
+1. Vérifiez que `HUE_LIGHT_NAMES` contient les noms exacts de vos lumières
+2. Vérifiez que les lumières supportent les couleurs (pas des ampoules blanches)
+3. Consultez les logs pour voir les erreurs API
 
 ## 📄 Licence
 
-MIT – Voir `LICENSE`.
+MIT - Voir [LICENSE](LICENSE)
+
+## 🙏 Crédits
+
+- [Philips Hue API](https://developers.meethue.com/)
+- [MelodyHue](https://melodyhue.com) pour l'API d'analyse couleur Spotify

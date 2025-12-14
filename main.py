@@ -2,8 +2,13 @@
 import os
 import sys
 import time
+import json
 import requests
+import urllib3
 from dotenv import load_dotenv
+
+# Désactiver les warnings SSL pour le certificat auto-signé du Hue Bridge
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 from models.runner_normal import HueColorSyncAPI as NormalSync
 from models.runner_pause import HueColorSyncAPI as PauseSync
 
@@ -29,6 +34,166 @@ SESSION = requests.Session()
 _INFOS_CACHE_DATA = {}
 _INFOS_CACHE_TS = 0.0
 _INFOS_TTL = 1.0  # secondes
+
+
+# === FONCTIONS AUTO-CONFIGURATION ===
+def find_hue_bridge():
+    """Recherche automatique du pont Hue"""
+    try:
+        response = requests.get("https://discovery.meethue.com/", timeout=10)
+        if response.status_code == 200:
+            bridges = response.json()
+            if bridges:
+                return bridges[0]["internalipaddress"]
+    except Exception:
+        pass
+    return None
+
+
+def detect_bridge_type(bridge_ip):
+    """Détecte si c'est un Bridge Pro ou Standard"""
+    # Essayer d'abord HTTP, puis HTTPS (Bridge Pro utilise HTTPS avec cert auto-signé)
+    for scheme in ["http", "https"]:
+        try:
+            response = requests.get(
+                f"{scheme}://{bridge_ip}/api/config", timeout=5, verify=False
+            )
+            if response.status_code == 200:
+                config = response.json()
+                model_id = config.get("modelid", "")
+                print(
+                    f"🔍 Model ID détecté: {model_id} (via {scheme.upper()})",
+                    flush=True,
+                )
+                # BSB002 = Bridge Pro, BSB003 = Bridge v3 (aussi pro)
+                if model_id in ["BSB002", "BSB003"]:
+                    return True, scheme
+                return False, scheme
+        except Exception as e:
+            if scheme == "https":
+                print(f"⚠️ Erreur détection type: {e}", flush=True)
+            continue
+
+    # Essayer API v2 pour détecter Bridge Pro
+    for scheme in ["http", "https"]:
+        try:
+            response = requests.get(
+                f"{scheme}://{bridge_ip}/clip/v2/resource", timeout=5, verify=False
+            )
+            if response.status_code == 401:
+                print(
+                    f"🔍 API v2 détectée -> Bridge Pro (via {scheme.upper()})",
+                    flush=True,
+                )
+                return True, scheme
+        except Exception:
+            continue
+
+    return False, "http"
+
+
+def create_hue_user(bridge_ip, is_bridge_pro, scheme="http"):
+    """Crée un utilisateur sur le pont Hue"""
+    print(f"\n🔗 Connexion au pont Hue: {bridge_ip}", flush=True)
+    print("⚠️  Appuyez sur le bouton du pont Hue MAINTENANT (30 sec)...", flush=True)
+
+    data: dict = {"devicetype": "spotify_color_sync#main"}
+    if is_bridge_pro:
+        data["generateclientkey"] = True
+        print("🔧 Mode Bridge Pro activé", flush=True)
+
+    # Essayer les deux schémas si l'un échoue
+    schemes_to_try = [scheme, "https" if scheme == "http" else "http"]
+
+    for attempt in range(30):
+        for current_scheme in schemes_to_try:
+            try:
+                url = f"{current_scheme}://{bridge_ip}/api"
+                response = requests.post(url, json=data, timeout=5, verify=False)
+                result = response.json()
+
+                if attempt == 0 or attempt % 10 == 0:
+                    print(
+                        f"🔍 Réponse API ({current_scheme.upper()}, tentative {attempt+1}): {result}",
+                        flush=True,
+                    )
+
+                if isinstance(result, list) and len(result) > 0:
+                    if "success" in result[0]:
+                        username = result[0]["success"]["username"]
+                        print(f"✅ Utilisateur créé: {username}", flush=True)
+                        return username
+                    elif result[0].get("error", {}).get("type") == 101:
+                        # Bouton non pressé - c'est normal, on attend
+                        if attempt % 5 == 0:
+                            print(
+                                f"⏳ En attente du bouton... ({attempt+1}/30)",
+                                flush=True,
+                            )
+                        break  # Sortir de la boucle schemes_to_try
+                    else:
+                        error_type = result[0].get("error", {}).get("type")
+                        error_desc = result[0].get("error", {}).get("description")
+                        if error_type == 4 and "method" in str(error_desc):
+                            # Mauvaise méthode HTTP - essayer l'autre schéma
+                            continue
+                        if attempt % 10 == 0:
+                            print(f"⚠️ Erreur {error_type}: {error_desc}", flush=True)
+                        break
+            except Exception as e:
+                if attempt % 10 == 0:
+                    print(f"⚠️ Exception ({current_scheme}): {e}", flush=True)
+                continue
+        time.sleep(1)
+
+    print("⏰ Timeout : Bouton non pressé", flush=True)
+    return None
+
+
+def auto_configure_hue():
+    """Auto-configuration complète du Hue Bridge"""
+    print(
+        "🔧 Aucune configuration trouvée, lancement de l'auto-configuration...",
+        flush=True,
+    )
+
+    # Trouver le bridge
+    bridge_ip = os.getenv("HUE_BRIDGE_IP")
+    if not bridge_ip:
+        print("🔍 Recherche du pont Hue...", flush=True)
+        bridge_ip = find_hue_bridge()
+        if not bridge_ip:
+            print(
+                "❌ Pont Hue introuvable. Définissez HUE_BRIDGE_IP manuellement.",
+                flush=True,
+            )
+            return None, None
+        print(f"✅ Pont trouvé : {bridge_ip}", flush=True)
+
+    # Détecter le type
+    is_bridge_pro, scheme = detect_bridge_type(bridge_ip)
+    if is_bridge_pro:
+        print("🔍 Bridge Pro détecté", flush=True)
+    else:
+        print("🔍 Bridge Standard détecté", flush=True)
+
+    # Créer l'utilisateur
+    username = create_hue_user(bridge_ip, is_bridge_pro, scheme)
+    if not username:
+        print("❌ Impossible de créer l'utilisateur Hue", flush=True)
+        return None, None
+
+    # Sauvegarder la config
+    try:
+        config = {"hue_bridge_ip": bridge_ip, "hue_username": username}
+        os.makedirs("config", exist_ok=True)
+        with open("config/hue_config.json", "w") as f:
+            json.dump(config, f, indent=2)
+        print("💾 Configuration sauvegardée dans config/hue_config.json", flush=True)
+    except Exception as e:
+        print(f"⚠️ Erreur sauvegarde : {e}", flush=True)
+
+    return bridge_ip, username
 
 
 def get_boolean_state(entity_id):
@@ -70,33 +235,39 @@ def main():
 
     print("▶️ Boucle principale Hue Color Sync", flush=True)
 
-    normal_api = None
-    pause_api = None
+    # Initialisation des APIs au démarrage
+    print("🔧 Initialisation Hue Bridge...", flush=True)
+    try:
+        normal_api = NormalSync()
+        pause_api = PauseSync()
+        print("✅ Configuration Hue chargée", flush=True)
+    except RuntimeError:
+        # Configuration introuvable -> auto-config
+        bridge_ip, username = auto_configure_hue()
+        if not bridge_ip or not username:
+            print("❌ Configuration Hue impossible", flush=True)
+            sys.exit(1)
+
+        # Définir les variables d'environnement pour cette session
+        os.environ["HUE_BRIDGE_IP"] = bridge_ip
+        os.environ["HUE_USERNAME"] = username
+
+        # Réessayer l'initialisation
+        try:
+            normal_api = NormalSync()
+            pause_api = PauseSync()
+            print("✅ Configuration Hue chargée", flush=True)
+        except Exception as e:
+            print(f"❌ Erreur initialisation après config: {e}", flush=True)
+            sys.exit(1)
+    except Exception as e:
+        print(f"❌ Erreur initialisation: {e}", flush=True)
+        sys.exit(1)
 
     while True:
         # 1) Lire les états HA d'abord
         pause_mode = get_boolean_state(ENTITY_PAUSE)
         normal_mode = get_boolean_state(ENTITY_SYNC)
-
-        # 1 bis) Instanciation paresseuse des modes actifs uniquement
-        if pause_mode and pause_api is None:
-            try:
-                pause_api = PauseSync()
-            except Exception as exc:
-                print(
-                    f"❌ Initialisation du mode PAUSE impossible: {exc}",
-                    flush=True,
-                )
-                pause_api = None
-        if normal_mode and normal_api is None:
-            try:
-                normal_api = NormalSync()
-            except Exception as exc:
-                print(
-                    f"❌ Initialisation du mode NORMAL impossible: {exc}",
-                    flush=True,
-                )
-                normal_api = None
 
         # 2) Si aucun mode actif, ne pas appeler l'API couleur
         if not pause_mode and not normal_mode:
