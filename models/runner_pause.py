@@ -33,9 +33,10 @@ class HueColorSyncAPI:
         if ip and user:
             return ip, user
 
-        # 2) Fichier config/hue_config.json
+        # 2) Fichier de config (chemin via HUE_CONFIG_FILE, ou fallback relatif)
+        config_file = os.getenv("HUE_CONFIG_FILE", "config/hue_config.json")
         try:
-            with open("config/hue_config.json", "r") as f:
+            with open(config_file, "r") as f:
                 data = json.load(f)
             ip = data.get("hue_bridge_ip")
             user = data.get("hue_username")
