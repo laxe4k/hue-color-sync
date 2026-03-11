@@ -186,10 +186,11 @@ def auto_configure_hue():
     # Sauvegarder la config
     try:
         config = {"hue_bridge_ip": bridge_ip, "hue_username": username}
-        os.makedirs("config", exist_ok=True)
-        with open("config/hue_config.json", "w") as f:
+        config_file = os.getenv("HUE_CONFIG_FILE", "config/hue_config.json")
+        os.makedirs(os.path.dirname(os.path.abspath(config_file)), exist_ok=True)
+        with open(config_file, "w") as f:
             json.dump(config, f, indent=2)
-        print("💾 Configuration sauvegardée dans config/hue_config.json", flush=True)
+        print(f"💾 Configuration sauvegardée dans {config_file}", flush=True)
     except Exception as e:
         print(f"⚠️ Erreur sauvegarde : {e}", flush=True)
 
