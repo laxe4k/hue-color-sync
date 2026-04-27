@@ -21,6 +21,7 @@ class HueColorSyncAPI:
         self.bridge_model = "unknown"
         self.scheme = "http"  # Sera mis à jour par verify_bridge_connection
         self.API_URL = os.getenv("API_URL", "http://192.168.1.9:8765/infos")
+        self.BRIGHTNESS = max(0.0, min(100.0, float(os.getenv("HUE_BRIGHTNESS", "100"))))
         self.verify_bridge_connection()
         self.TARGET_LIGHT_IDS = self.get_all_light_ids_excluding_plugs()
         self.last_color = None  # Pour éviter les logs inutiles
@@ -160,7 +161,7 @@ class HueColorSyncAPI:
                     data_v2 = {
                         "on": {"on": True},
                         "color": {"xy": {"x": x, "y": y}},
-                        "dimming": {"brightness": 100.0},
+                        "dimming": {"brightness": self.BRIGHTNESS},
                         "dynamics": {"duration": 1000},  # 1 seconde en ms
                     }
                     try:
@@ -178,7 +179,7 @@ class HueColorSyncAPI:
 
                 # Fallback API v1
                 url = f"{self.scheme}://{self.HUE_IP}/api/{self.HUE_USERNAME}/lights/{light_id}/state"
-                data = {"on": True, "xy": [x, y], "bri": 254, "transitiontime": 10}
+                data = {"on": True, "xy": [x, y], "bri": max(1, round(self.BRIGHTNESS / 100 * 254)), "transitiontime": 10}
                 requests.put(url, json=data, timeout=5, verify=False)
             except:
                 pass
