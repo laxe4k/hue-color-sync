@@ -27,6 +27,7 @@ class HueColorSyncAPI:
         else:
             self.HUE_SCENE_NAME = raw_scene.strip() or None
         self.TARGET_LIGHT_NAMES = [n.strip() for n in env_names.split(",") if n.strip()]
+        self.BRIGHTNESS = max(0.0, min(100.0, float(os.getenv("HUE_BRIGHTNESS", "100"))))
         if not self.TARGET_LIGHT_NAMES:
             sys.exit(
                 "❌ Aucune lumière cible définie. Ajoutez HUE_LIGHT_NAMES dans l'environnement."
@@ -258,7 +259,7 @@ class HueColorSyncAPI:
                     data_v2 = {
                         "on": {"on": True},
                         "color": {"xy": {"x": x, "y": y}},
-                        "dimming": {"brightness": 100.0},
+                        "dimming": {"brightness": self.BRIGHTNESS},
                         "dynamics": {"duration": 1000},  # 1 seconde en ms
                     }
                     try:
@@ -276,7 +277,7 @@ class HueColorSyncAPI:
 
                 # Fallback API v1
                 url = f"{self.scheme}://{self.HUE_IP}/api/{self.HUE_USERNAME}/lights/{light_id}/state"
-                data = {"on": True, "xy": [x, y], "bri": 254, "transitiontime": 10}
+                data = {"on": True, "xy": [x, y], "bri": max(1, round(self.BRIGHTNESS / 100 * 254)), "transitiontime": 10}
                 requests.put(url, json=data, timeout=5, verify=False)
             except:
                 pass

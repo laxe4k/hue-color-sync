@@ -62,6 +62,10 @@ HUE_LIGHT_NAMES=Lumière salon, Lumière chambre, Lumière bureau
 HUE_SCENE_NAME=streaming
 # Laisser vide pour ne rien faire en pause :
 # HUE_SCENE_NAME=
+
+# Luminosité des lumières (0-100, défaut: 100)
+HUE_BRIGHTNESS=100
+
 ```
 
 ### Configuration Hue Bridge
@@ -102,6 +106,7 @@ services:
       HUE_BRIDGE_IP: "192.168.1.6"
       HUE_LIGHT_NAMES: "Lumière salon, Lumière chambre"
       HUE_SCENE_NAME: "streaming"
+      HUE_BRIGHTNESS: "100"
     volumes:
       - ./config:/config
 ```
