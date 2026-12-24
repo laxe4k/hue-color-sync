@@ -57,6 +57,13 @@ const clock = (ms) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+/** Teinte la favicon ; ne la remplace que si la couleur a changé. */
+function tintIcon(color) {
+  const icon = document.querySelector("link[rel=icon]");
+  const href = icon.href.replace(/%23[0-9a-f]{6}/i, `%23${color.slice(1)}`);
+  if (icon.href !== href) icon.href = href;
+}
+
 function showTrack({ now, color }) {
   setText("playback", now.playing ? "En lecture" : now.title ? "En pause" : "Aucune lecture");
   setText("title", now.title ?? "Hue Color Sync");
@@ -70,6 +77,7 @@ function showTrack({ now, color }) {
   if (color) {
     document.documentElement.style.setProperty("--glow", color);
     document.documentElement.style.setProperty("--on-glow", textColorOn(color));
+    tintIcon(color);
   }
 
   $("timeline").hidden = !(now.duration_ms && now.position_ms != null);
@@ -113,24 +121,23 @@ async function showBridge({ bridge, paired }) {
   }
 }
 
+// Tourne aussi onglet masqué : la favicon y reste visible.
 async function refresh() {
-  if (!document.hidden) {
-    try {
-      if (!settings) {
-        settings = await api("/api/settings");
-        showSettings();
-        fillConnections();
-      }
-      const state = await api("/api/state");
-      $("logout").hidden = !state.login_required;
-      showTrack(state);
-      showProblems(state);
-      setText("ha-mode", settings.control === "home_assistant"
-        ? `Mode actuel : ${MODES[state.mode]}` : "Suit vos interrupteurs");
-      await showBridge(state);
-    } catch {
-      setText("playback", "Serveur injoignable, nouvel essai…");
+  try {
+    if (!settings) {
+      settings = await api("/api/settings");
+      showSettings();
+      fillConnections();
     }
+    const state = await api("/api/state");
+    $("logout").hidden = !state.login_required;
+    showTrack(state);
+    showProblems(state);
+    setText("ha-mode", settings.control === "home_assistant"
+      ? `Mode actuel : ${MODES[state.mode]}` : "Suit vos interrupteurs");
+    await showBridge(state);
+  } catch {
+    setText("playback", "Serveur injoignable, nouvel essai…");
   }
   setTimeout(refresh, 1000);
 }

@@ -31,15 +31,23 @@ $("login").addEventListener("submit", async (e) => {
   $("submit").textContent = "Se connecter";
 });
 
-/** Suit la couleur de la pochette en cours. */
+/** Teinte la favicon ; ne la remplace que si la couleur a changé. */
+function tintIcon(color) {
+  const icon = document.querySelector("link[rel=icon]");
+  const href = icon.href.replace(/%23[0-9a-f]{6}/i, `%23${color.slice(1)}`);
+  if (icon.href !== href) icon.href = href;
+}
+
+/** Suit la couleur de la pochette en cours, même onglet masqué pour la favicon. */
 async function followColor() {
-  if (!document.hidden) {
-    try {
-      const { color } = await (await fetch("/api/color")).json();
-      if (color) document.documentElement.style.setProperty("--glow", color);
-    } catch {
-      // Décoratif : on garde la couleur affichée.
+  try {
+    const { color } = await (await fetch("/api/color")).json();
+    if (color) {
+      document.documentElement.style.setProperty("--glow", color);
+      tintIcon(color);
     }
+  } catch {
+    // Décoratif : on garde la couleur affichée.
   }
   setTimeout(followColor, 1000);
 }
