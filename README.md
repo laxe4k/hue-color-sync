@@ -1,210 +1,113 @@
 # 🎵 Hue Color Sync
 
-Synchronisez vos lumières Philips Hue avec les couleurs de votre musique Spotify en temps réel. Compatible avec tous les Hue Bridge (Standard, Pro, v3).
+Synchronise vos lumières Philips Hue avec les couleurs de la musique en cours. Écrit en Rust, avec une interface web intégrée.
 
-## ✨ Fonctionnalités
+## Fonctionnalités
 
-- 🎨 **Synchronisation couleur** en temps réel avec Spotify
-- 🌉 **Auto-configuration** du Hue Bridge au premier lancement
-- 🔒 **Support HTTPS** pour les Bridge Pro/v3 (BSB002, BSB003)
-- 🏠 **Intégration Home Assistant** pour le contrôle des modes
-- 🐳 **Docker ready** avec support des volumes
+- Musique lue depuis un **lien public [Cider](https://cider.sh)** (`/api/v2/link/public/…`) ou depuis [MelodyHue](https://melodyhue.com) ; le format est reconnu automatiquement
+- **Interface web** : morceau en cours, mode, lumières, luminosité, scène et connexions
+- **Appairage du pont Hue** depuis l'interface
+- **Home Assistant** facultatif pour piloter les modes
 
-## 🚀 Modes de fonctionnement
+## Modes
 
-| Mode | Description | Comportement en pause |
-|------|-------------|----------------------|
-| **NORMAL** | Lumières sélectionnées uniquement | Active la scène configurée |
-| **PAUSE** | Toutes les lumières (hors prises) | Maintient la dernière couleur |
+| Mode | Lumières | Quand la musique est en pause |
+|------|----------|-------------------------------|
+| **Arrêt** | Aucune | Rien |
+| **Normal** | Celles que vous choisissez | Active la scène choisie, sinon la couleur par défaut |
+| **Continu** (PAUSE) | Toutes, sauf les prises | Couleur par défaut |
+| **Home Assistant** | Selon vos interrupteurs | Selon vos interrupteurs |
 
-Les modes sont contrôlés via Home Assistant :
-- `input_boolean.spotify_color_sync` → Mode NORMAL
-- `input_boolean.spotify_color_sync_pause` → Mode PAUSE
+Avec Home Assistant, `input_boolean.spotify_color_sync` active le mode Normal et `input_boolean.spotify_color_sync_pause` le mode Continu, qui est prioritaire. C'est le mode par défaut si `HA_URL` et `HA_TOKEN` sont définis ; sinon, l'application démarre à l'arrêt.
 
-## 📦 Installation
+## Installation
 
-### Prérequis
+### Docker Compose
 
-- Python 3.10+
-- Philips Hue Bridge (Standard, Pro ou v3)
-- Home Assistant (pour le contrôle des modes)
-- Compte [MelodyHue](https://melodyhue.com) pour l'API couleur
-
-### Installation locale
-
-```bash
-git clone https://github.com/laxe4k/hue-color-sync.git
-cd hue-color-sync
-pip install -r requirements.txt
-```
-
-## ⚙️ Configuration
-
-### Variables d'environnement
-
-Créez un fichier `.env` à la racine :
+Créez un fichier `.env` avec au moins un mot de passe pour l'interface :
 
 ```env
-# Home Assistant
-HA_URL=http://192.168.1.3:8123
-HA_TOKEN=votre_token_ha_longue_duree
-
-# API Couleur (MelodyHue)
-API_URL=https://melodyhue.com/developer/api/VOTRE_CLE/infos
-
-# Hue Bridge (optionnel - auto-détecté sinon)
-HUE_BRIDGE_IP=192.168.1.6
-
-# Mode NORMAL - Lumières cibles (obligatoire pour ce mode)
-HUE_LIGHT_NAMES=Lumière salon, Lumière chambre, Lumière bureau
-
-# Scène à activer en pause (optionnel, défaut: "streaming")
-HUE_SCENE_NAME=streaming
-# Laisser vide pour ne rien faire en pause :
-# HUE_SCENE_NAME=
-
-# Luminosité des lumières (0-100, défaut: 100)
-HUE_BRIGHTNESS=100
-
-```
-
-### Configuration Hue Bridge
-
-Au premier lancement, si aucune configuration n'existe :
-
-1. Le script recherche automatiquement le Bridge sur le réseau
-2. Vous avez 30 secondes pour appuyer sur le bouton du Bridge
-3. La configuration est sauvegardée dans `config/hue_config.json`
-
-```json
-{
-  "hue_bridge_ip": "192.168.1.6",
-  "hue_username": "gJxkz...FgI"
-}
-```
-
-## ▶️ Utilisation
-
-### Lancement local
-
-```bash
-python main.py
-```
-
-### Avec Docker Compose
-
-```yaml
-services:
-  hue-color-sync:
-    image: ghcr.io/laxe4k/hue-color-sync:latest
-    container_name: hue-color-sync
-    restart: unless-stopped
-    environment:
-      HA_URL: "http://192.168.1.3:8123"
-      HA_TOKEN: "votre_token_ha"
-      API_URL: "https://melodyhue.com/developer/api/VOTRE_CLE/infos"
-      HUE_BRIDGE_IP: "192.168.1.6"
-      HUE_LIGHT_NAMES: "Lumière salon, Lumière chambre"
-      HUE_SCENE_NAME: "streaming"
-      HUE_BRIGHTNESS: "100"
-    volumes:
-      - ./config:/config
+UI_USER=admin
+UI_PASSWORD=choisissez-un-mot-de-passe
 ```
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
-## 🏠 Configuration Home Assistant
+Ouvrez ensuite `http://adresse-du-serveur:8080`. La configuration est conservée dans `/srv/hue-color-sync`.
 
-Ajoutez ces helpers dans Home Assistant :
+### En local
 
-```yaml
-# configuration.yaml ou via l'UI
-input_boolean:
-  spotify_color_sync:
-    name: "Spotify Color Sync"
-    icon: mdi:palette
-  spotify_color_sync_pause:
-    name: "Spotify Color Sync (Pause)"
-    icon: mdi:palette-outline
-```
-
-### Exemple d'automatisation
-
-```yaml
-automation:
-  - alias: "Activer sync couleur quand Spotify joue"
-    trigger:
-      - platform: state
-        entity_id: media_player.spotify
-        to: "playing"
-    action:
-      - service: input_boolean.turn_on
-        target:
-          entity_id: input_boolean.spotify_color_sync
-```
-
-## 🔧 Bridges supportés
-
-| Modèle | Model ID | Protocole | API |
-|--------|----------|-----------|-----|
-| Bridge Standard | BSB001 | HTTP | v1 |
-| Bridge Pro | BSB002 | HTTPS | v2 |
-| Bridge v3 | BSB003 | HTTPS | v2 |
-
-Le script détecte automatiquement le type de Bridge et utilise le bon protocole.
-
-## 📁 Structure du projet
-
-```
-hue-color-sync/
-├── main.py              # Point d'entrée principal
-├── models/
-│   ├── runner_normal.py # Mode NORMAL
-│   └── runner_pause.py  # Mode PAUSE
-├── config/
-│   └── hue_config.json  # Configuration Hue (généré)
-├── .env                 # Variables d'environnement
-├── docker-compose.yml
-├── Dockerfile
-└── requirements.txt
-```
-
-## 🧪 Test de connexion
+Il faut [Rust](https://rustup.rs) 1.88 ou plus récent.
 
 ```bash
-python test_hue.py
+cargo run --release
 ```
 
-Ce script :
-- Vérifie la connexion au Bridge
-- Liste les lumières disponibles
-- Teste l'application d'une couleur
+L'interface est sur <http://127.0.0.1:8787>, accessible uniquement depuis cette machine.
 
-## 🐛 Dépannage
+## Premier lancement
 
-### Erreur SSL Certificate
+1. Ouvrez l'interface et collez votre lien dans **Connexions**.
+2. Dans **Appairer le pont Hue**, lancez l'appairage puis appuyez sur le bouton du pont. Un `hue_config.json` existant est réutilisé tel quel.
+3. Choisissez vos lumières et un mode.
 
-Le Bridge Pro/v3 utilise un certificat auto-signé. Le script désactive automatiquement la vérification SSL pour les requêtes vers le Bridge.
+## Configuration
 
-### "Configuration Hue introuvable"
+Tout se règle dans l'interface. Les variables d'environnement (ou un fichier `.env`) fournissent les valeurs par défaut. Un réglage modifié dans l'interface est enregistré dans `settings.json`, à côté de `hue_config.json`, et **l'emporte sur la variable** ; supprimez ce fichier pour revenir aux variables.
 
-1. Vérifiez que `HUE_BRIDGE_IP` est correct dans `.env`
-2. Ou supprimez `config/hue_config.json` pour relancer l'auto-configuration
-3. Appuyez sur le bouton du Bridge dans les 30 secondes
+| Variable | Rôle | Défaut |
+|----------|------|--------|
+| `API_URL` | Lien public Cider ou adresse MelodyHue | |
+| `HUE_BRIDGE_IP` | Adresse du pont | détection automatique |
+| `HUE_USERNAME` | Jeton du pont, utilisé si `HUE_BRIDGE_IP` est aussi défini | |
+| `HUE_LIGHT_NAMES` | Lumières du mode Normal, séparées par des virgules | |
+| `HUE_SCENE_NAME` | Scène en pause du mode Normal ; vide pour la couleur par défaut | `streaming` |
+| `HUE_DEFAULT_COLOR` | Couleur en pause ou sans lecture | `#53ac6a` |
+| `HUE_BRIGHTNESS` | Luminosité, de 1 à 100 | `100` |
+| `HA_URL`, `HA_TOKEN` | Home Assistant | |
+| `HUE_CONFIG_FILE` | Fichier du pont | `config/hue_config.json` |
+| `BIND_ADDR` | Adresse d'écoute | `127.0.0.1:8787`, `0.0.0.0:8080` avec Docker |
+| `UI_USER` | Utilisateur de l'interface, sans distinction de majuscules | `admin` |
+| `UI_PASSWORD` | Mot de passe de l'interface, **obligatoire avec Docker** | aucun |
 
-### Les lumières ne changent pas de couleur
+La session dure 30 jours et se ferme au redémarrage de l'application.
 
-1. Vérifiez que `HUE_LIGHT_NAMES` contient les noms exacts de vos lumières
-2. Vérifiez que les lumières supportent les couleurs (pas des ampoules blanches)
-3. Consultez les logs pour voir les erreurs API
+> **Sécurité** : l'application refuse de démarrer sans `UI_PASSWORD` si elle écoute sur le réseau. En local (`127.0.0.1`), il est facultatif. Le mot de passe circule en clair sur HTTP : si l'interface est accessible depuis Internet, placez-la derrière un proxy HTTPS. Les jetons sont enregistrés en clair dans le dossier de configuration.
 
-## 📄 Licence
+### Couleur
 
-MIT - Voir [LICENSE](LICENSE)
+La couleur est calculée à partir de la pochette, avec le même algorithme que [overlays-twitch](https://github.com/laxe4k/overlays-twitch) : couleur dominante, saturation renforcée, puis éclaircissement si elle est trop sombre. Si la pochette est inaccessible, la couleur donnée par l'API est utilisée.
 
-## 🙏 Crédits
+Après 2,5 secondes de pause, ou si rien n'est en lecture, la couleur par défaut prend le relais.
 
-- [Philips Hue API](https://developers.meethue.com/)
-- [MelodyHue](https://melodyhue.com) pour l'API d'analyse couleur Spotify
+## API
+
+| Route | Rôle |
+|-------|------|
+| `POST /api/login` | Ouvre une session : `{"user": …, "password": …}` |
+| `POST /api/logout` | Ferme la session |
+| `GET /api/color` | Couleur en cours, seule route lisible sans connexion |
+| `GET /api/state` | Morceau, couleur appliquée, mode et erreurs |
+| `GET /api/settings` | Réglages (le jeton n'est jamais renvoyé) |
+| `PATCH /api/settings` | Modifie un ou plusieurs réglages |
+| `GET /api/hue` | Lumières et scènes du pont |
+| `POST /api/hue/pair` | Tente un appairage : `{"ip": null}` |
+
+## Ponts pris en charge
+
+Les ponts `BSB002` et `BSB003` utilisent l'API v2 en HTTPS ; les autres, dont le premier pont rond `BSB001`, l'API v1. Le certificat du pont étant auto-signé, il n'est pas vérifié.
+
+## Développement
+
+```bash
+cargo test
+cargo clippy --all-targets
+```
+
+`src/music.rs` lit l'API musicale, `src/color.rs` calcule la couleur de la pochette, `src/hue.rs` parle au pont, `src/engine.rs` contient la boucle de synchronisation, `src/auth.rs` gère les sessions, `src/web.rs` sert l'interface du dossier `web/`.
+
+## Licence
+
+MIT, voir [LICENSE](LICENSE).

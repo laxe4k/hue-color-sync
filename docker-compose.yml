@@ -3,15 +3,22 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: "${container_name}"
+    container_name: "${container_name:-hue-color-sync}"
     restart: unless-stopped
+    ports:
+      - "${UI_PORT:-8080}:8080"
     environment:
-      HA_URL: "${HA_URL}"
-      HA_TOKEN: "${HA_TOKEN}"
-      API_URL: "${API_URL}"
+      API_URL: "${API_URL:-}"
+      UI_USER: "${UI_USER:-admin}"
+      UI_PASSWORD: "${UI_PASSWORD:?définissez un mot de passe pour l'interface}"
+      HA_URL: "${HA_URL:-}"
+      HA_TOKEN: "${HA_TOKEN:-}"
       HUE_CONFIG_FILE: "/config/hue_config.json"
-      HUE_CONFIG_ROOT: "/config"
-      HUE_BRIDGE_IP: "${HUE_BRIDGE_IP}"
+      HUE_BRIDGE_IP: "${HUE_BRIDGE_IP:-}"
+      HUE_USERNAME: "${HUE_USERNAME:-}"
+      HUE_LIGHT_NAMES: "${HUE_LIGHT_NAMES:-}"
+      HUE_SCENE_NAME: "${HUE_SCENE_NAME-streaming}"
+      HUE_DEFAULT_COLOR: "${HUE_DEFAULT_COLOR:-#53ac6a}"
       HUE_BRIGHTNESS: "${HUE_BRIGHTNESS:-100}"
     volumes:
       - /srv/hue-color-sync:/config

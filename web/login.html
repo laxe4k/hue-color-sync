@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Connexion · Hue Color Sync</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23e8573f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/login.js" defer></script>
+</head>
+<body class="login">
+  <main>
+    <h1>Hue Color Sync</h1>
+    <form id="login" method="post" class="stack">
+      <div>
+        <label for="username">Utilisateur</label>
+        <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required autofocus>
+      </div>
+      <div>
+        <label for="password">Mot de passe</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" enterkeyhint="go" required aria-describedby="login-error">
+        <label class="check"><input type="checkbox" id="reveal"> Afficher le mot de passe</label>
+      </div>
+      <p id="login-error" class="error" role="alert"></p>
+      <button id="submit">Se connecter</button>
+    </form>
+  </main>
+</body>
+</html>

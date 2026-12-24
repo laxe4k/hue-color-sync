@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Hue Color Sync</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23e8573f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="stage">
+    <div class="wrap now">
+      <div class="cover">
+        <img id="artwork" alt="" width="600" height="600" hidden>
+      </div>
+      <div class="track">
+        <p id="playback">Connexion…</p>
+        <h1 id="title">Hue Color Sync</h1>
+        <p id="artist" class="artist"></p>
+        <p id="album"></p>
+        <div id="timeline" class="timeline" hidden>
+          <progress id="progress" max="1" value="0" aria-label="Avancement du morceau"></progress>
+          <span id="time"></span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <ul id="problems" class="problems" role="status"></ul>
+
+    <section aria-labelledby="mode-title">
+      <h2 id="mode-title">Mode</h2>
+      <fieldset class="modes" id="modes" aria-labelledby="mode-title">
+        <label><input type="radio" name="control" value="off"><span><b>Arrêt</b>Les lumières ne changent pas</span></label>
+        <label><input type="radio" name="control" value="normal"><span><b>Normal</b>Lumières choisies, puis scène en pause</span></label>
+        <label><input type="radio" name="control" value="pause"><span><b>Continu</b>Toutes les lumières, même en pause</span></label>
+        <label><input type="radio" name="control" value="home_assistant"><span><b>Home Assistant</b><i id="ha-mode">Suit vos interrupteurs</i></span></label>
+      </fieldset>
+    </section>
+
+    <section id="pairing" aria-labelledby="pair-title" hidden>
+      <h2 id="pair-title">Appairer le pont Hue</h2>
+      <p>Lancez l'appairage, puis appuyez sur le bouton rond du pont dans les 30 secondes.</p>
+      <form id="pair-form" class="inline">
+        <label for="bridge-ip">Adresse IP du pont <small>(facultatif)</small></label>
+        <input id="bridge-ip" name="ip" autocomplete="off" spellcheck="false" placeholder="Détection automatique">
+        <button id="pair-button">Appairer</button>
+      </form>
+      <p id="pair-status" role="status"></p>
+    </section>
+
+    <section id="lighting" aria-labelledby="lights-title" hidden>
+      <h2 id="lights-title">Lumières</h2>
+      <div class="columns">
+        <fieldset>
+          <legend>Pilotées en mode Normal</legend>
+          <div id="lights" class="lights"></div>
+        </fieldset>
+        <div class="stack">
+          <div>
+            <label for="brightness">Luminosité <output id="brightness-value" for="brightness"></output></label>
+            <input type="range" id="brightness" min="1" max="100">
+          </div>
+          <div>
+            <label for="scene">Scène à activer en pause</label>
+            <select id="scene"></select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="color-title">
+      <h2 id="color-title">Couleur par défaut</h2>
+      <div class="picker">
+        <input type="color" id="default-color" aria-labelledby="color-title" aria-describedby="color-help">
+        <p id="color-help">Utilisée en pause et quand rien n'est en lecture. En mode Normal, la scène de pause passe avant si vous en choisissez une.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="links-title">
+      <h2 id="links-title">Connexions</h2>
+      <form id="connections" class="columns">
+        <div>
+          <label for="api-url">Lien de l'API musicale</label>
+          <input type="url" id="api-url" autocomplete="off" spellcheck="false" placeholder="https://…/api/v2/link/public/…" aria-describedby="api-help">
+          <p id="api-help" class="help">Lien public Cider ou adresse MelodyHue.</p>
+        </div>
+        <div class="stack">
+          <div>
+            <label for="ha-url">Adresse de Home Assistant <small>(facultatif)</small></label>
+            <input type="url" id="ha-url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.3:8123">
+          </div>
+          <div>
+            <label for="ha-token">Jeton Home Assistant</label>
+            <input type="password" id="ha-token" autocomplete="off">
+          </div>
+        </div>
+        <div class="actions"><button>Enregistrer</button></div>
+      </form>
+    </section>
+    <div class="footer">
+      <p id="bridge" class="help"></p>
+      <button id="logout" type="button" hidden>Se déconnecter</button>
+    </div>
+  </main>
+  <p id="toast" class="toast" role="status"></p>
+</body>
+</html>
