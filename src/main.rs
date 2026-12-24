@@ -2,6 +2,7 @@ mod auth;
 mod color;
 mod config;
 mod engine;
+mod ha;
 mod hue;
 mod music;
 mod web;

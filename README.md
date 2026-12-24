@@ -18,7 +18,7 @@ Synchronise vos lumières Philips Hue avec les couleurs de la musique en cours. 
 | **Continu** (PAUSE) | Toutes, sauf les prises | Couleur par défaut |
 | **Home Assistant** | Selon vos interrupteurs | Selon vos interrupteurs |
 
-Avec Home Assistant, `input_boolean.spotify_color_sync` active le mode Normal et `input_boolean.spotify_color_sync_pause` le mode Continu, qui est prioritaire. C'est le mode par défaut si `HA_URL` et `HA_TOKEN` sont définis ; sinon, l'application démarre à l'arrêt.
+Avec Home Assistant, `input_boolean.musique_color_sync` active le mode Normal et `input_boolean.musique_color_sync_pause` le mode Continu, qui est prioritaire. L'application crée ces interrupteurs s'ils n'existent pas ; le jeton doit pour cela venir d'un compte administrateur. C'est le mode par défaut si `HA_URL` et `HA_TOKEN` sont définis ; sinon, l'application démarre à l'arrêt.
 
 ## Installation
 
@@ -111,7 +111,7 @@ cargo test
 cargo clippy --all-targets
 ```
 
-`src/music.rs` lit l'API musicale, `src/color.rs` calcule la couleur de la pochette, `src/hue.rs` parle au pont, `src/engine.rs` contient la boucle de synchronisation, `src/auth.rs` gère les sessions, `src/web.rs` sert l'interface du dossier `web/`.
+`src/music.rs` lit l'API musicale, `src/color.rs` calcule la couleur de la pochette, `src/hue.rs` parle au pont, `src/engine.rs` contient la boucle de synchronisation, `src/ha.rs` lit et crée les interrupteurs Home Assistant, `src/auth.rs` gère les sessions, `src/web.rs` sert l'interface du dossier `web/`.
 
 ## Licence
 

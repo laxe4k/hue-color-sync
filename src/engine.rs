@@ -3,6 +3,7 @@
 use crate::{
     color::Rgb,
     config::{Control, HueCredentials, Settings},
+    ha,
     hue::Bridge,
     music::{self, FetchError, NowPlaying},
 };
@@ -23,8 +24,8 @@ const PAUSE_DELAY: Duration = Duration::from_millis(2500);
 /// Nombre d'échecs tolérés avant de considérer la musique arrêtée.
 const MAX_FAILURES: u32 = 5;
 
-const HA_NORMAL: &str = "input_boolean.spotify_color_sync";
-const HA_PAUSE: &str = "input_boolean.spotify_color_sync_pause";
+/// Délai entre deux tentatives de création des interrupteurs Home Assistant.
+const HA_CREATE_RETRY: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,42 +88,6 @@ impl App {
     }
 }
 
-async fn ha_boolean(http: &Client, s: &Settings, entity: &str) -> Result<bool, String> {
-    let url = format!("{}/api/states/{entity}", s.ha_url.trim_end_matches('/'));
-    let res = http
-        .get(url)
-        .bearer_auth(&s.ha_token)
-        .send()
-        .await
-        .map_err(|e| e.without_url().to_string())?;
-    match res.status().as_u16() {
-        200 => {}
-        401 | 403 => return Err("jeton Home Assistant refusé".into()),
-        404 => return Err(format!("entité {entity} introuvable")),
-        code => return Err(format!("Home Assistant a répondu {code}")),
-    }
-    let body: serde_json::Value = res.json().await.map_err(|e| e.without_url().to_string())?;
-    Ok(body.get("state").and_then(|v| v.as_str()) == Some("on"))
-}
-
-/// PAUSE l'emporte sur NORMAL. Une entité absente n'empêche pas l'autre de fonctionner.
-async fn ha_mode(http: &Client, s: &Settings) -> (Mode, Option<String>) {
-    if s.ha_url.is_empty() || s.ha_token.is_empty() {
-        let e = "adresse ou jeton Home Assistant manquant";
-        return (Mode::Off, Some(e.into()));
-    }
-    let (pause, normal) = tokio::join!(
-        ha_boolean(http, s, HA_PAUSE),
-        ha_boolean(http, s, HA_NORMAL)
-    );
-    let mode = match (&pause, &normal) {
-        (Ok(true), _) => Mode::Pause,
-        (_, Ok(true)) => Mode::Normal,
-        _ => Mode::Off,
-    };
-    (mode, pause.err().or(normal.err()))
-}
-
 #[derive(Debug, PartialEq)]
 enum Action {
     Nothing,
@@ -182,6 +147,8 @@ struct Engine {
     next_fetch: Option<Instant>,
     fetched_url: String,
     next_connect: Option<Instant>,
+    next_ha_create: Option<Instant>,
+    ha_create_error: Option<String>,
     applied: Option<(Instant, Mode, Rgb, Settings)>,
     scene_done: bool,
     mode: Mode,
@@ -192,6 +159,36 @@ struct Engine {
 }
 
 impl Engine {
+    /// PAUSE l'emporte sur NORMAL. Un interrupteur absent est créé, sans
+    /// empêcher l'autre de fonctionner.
+    async fn ha_mode(&mut self, app: &App, s: &Settings) -> (Mode, Option<String>) {
+        if s.ha_url.is_empty() || s.ha_token.is_empty() {
+            let e = "adresse ou jeton Home Assistant manquant";
+            return (Mode::Off, Some(e.into()));
+        }
+        let read = |switch| ha::read(&app.http, &s.ha_url, &s.ha_token, switch);
+        let (pause, normal) = tokio::join!(read(&ha::PAUSE), read(&ha::NORMAL));
+        let mode = match (&pause, &normal) {
+            (Ok(Some(true)), _) => Mode::Pause,
+            (_, Ok(Some(true))) => Mode::Normal,
+            _ => Mode::Off,
+        };
+        let missing = matches!(pause, Ok(None)) || matches!(normal, Ok(None));
+        if let Some(e) = pause.err().or(normal.err()) {
+            return (mode, Some(e));
+        }
+        if !missing {
+            return (mode, None);
+        }
+        if self.next_ha_create.is_none_or(|t| Instant::now() >= t) {
+            self.next_ha_create = Some(Instant::now() + HA_CREATE_RETRY);
+            self.ha_create_error = ha::create_missing(&app.http, &s.ha_url, &s.ha_token)
+                .await
+                .err();
+        }
+        (mode, self.ha_create_error.clone())
+    }
+
     async fn refresh_music(&mut self, app: &App, s: &Settings) {
         if s.api_url != self.fetched_url {
             self.fetched_url.clone_from(&s.api_url);
@@ -326,7 +323,7 @@ impl Engine {
     async fn tick(&mut self, app: &App) {
         let s = app.settings.read().await.clone();
         let (mode, ha_error) = match s.control {
-            Control::HomeAssistant => ha_mode(&app.http, &s).await,
+            Control::HomeAssistant => self.ha_mode(app, &s).await,
             Control::Off => (Mode::Off, None),
             Control::Normal => (Mode::Normal, None),
             Control::Pause => (Mode::Pause, None),
@@ -399,7 +396,10 @@ pub async fn run(app: std::sync::Arc<App>) {
         engine.tick(&app).await;
         tokio::select! {
             () = tokio::time::sleep(TICK) => {}
-            () = app.wake.notified() => engine.next_connect = None,
+            () = app.wake.notified() => {
+                engine.next_connect = None;
+                engine.next_ha_create = None;
+            }
         }
     }
 }
