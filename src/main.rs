@@ -11,6 +11,9 @@ use std::{error::Error, sync::Arc};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     dotenvy::dotenv().ok();
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        return healthcheck().await;
+    }
 
     let settings = config::Settings::load()?;
     let credentials = config::HueCredentials::load();
@@ -37,10 +40,29 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     println!("🎵 Hue Color Sync : http://{local}");
 
-    tokio::spawn(engine::run(app.clone()));
-    axum::serve(listener, web::router(app, login))
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    let engine = tokio::spawn(engine::run(app.clone()));
+    let server = axum::serve(listener, web::router(app, login)).with_graceful_shutdown(shutdown());
+    tokio::select! {
+        result = server => Ok(result?),
+        // La boucle ne se termine jamais d'elle-même : mieux vaut redémarrer
+        // que d'afficher une interface qui ne pilote plus rien.
+        _ = engine => Err("la synchronisation s'est arrêtée".into()),
+    }
+}
+
+/// `hue-color-sync healthcheck` : interroge l'instance locale. Évite d'ajouter
+/// curl à l'image Docker.
+async fn healthcheck() -> Result<(), Box<dyn Error>> {
+    let address = config::bind_address();
+    let port = address.rsplit(':').next().unwrap_or_default();
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .no_proxy()
+        .build()?
+        .get(format!("http://127.0.0.1:{port}/api/health"))
+        .send()
+        .await?
+        .error_for_status()?;
     Ok(())
 }
 

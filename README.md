@@ -22,20 +22,24 @@ Avec Home Assistant, `input_boolean.spotify_color_sync` active le mode Normal et
 
 ## Installation
 
-### Docker Compose
+### Coolify
 
-Créez un fichier `.env` avec au moins un mot de passe pour l'interface :
+1. Créez une application depuis ce dépôt avec le type de build **Docker Compose**.
+2. Dans **Environment Variables**, renseignez `UI_PASSWORD` ; le déploiement est bloqué sans lui.
+3. Dans **Domains**, choisissez le service `hue-color-sync` et indiquez `https://hue.exemple.com:8080`. Le `:8080` désigne le port du conteneur ; le site reste sur `https://hue.exemple.com`.
 
-```env
-UI_USER=admin
-UI_PASSWORD=choisissez-un-mot-de-passe
-```
+La configuration est conservée dans `/srv/hue-color-sync` sur le serveur, qui doit pouvoir joindre le pont Hue sur le réseau. L'état de l'application est vérifié toutes les 30 secondes.
+
+### Docker sans Coolify
+
+Le `docker-compose.yml` ne publie aucun port. Sans proxy, lancez plutôt l'image directement :
 
 ```bash
-docker compose up -d --build
+docker build -t hue-color-sync .
+docker run -d --name hue-color-sync --restart unless-stopped \
+  -p 8080:8080 -e UI_PASSWORD=choisissez-un-mot-de-passe \
+  -v /srv/hue-color-sync:/config hue-color-sync
 ```
-
-Ouvrez ensuite `http://adresse-du-serveur:8080`. La configuration est conservée dans `/srv/hue-color-sync`.
 
 ### En local
 
@@ -88,7 +92,8 @@ Après 2,5 secondes de pause, ou si rien n'est en lecture, la couleur par défau
 |-------|------|
 | `POST /api/login` | Ouvre une session : `{"user": …, "password": …}` |
 | `POST /api/logout` | Ferme la session |
-| `GET /api/color` | Couleur en cours, seule route lisible sans connexion |
+| `GET /api/health` | Répond `ok`, pour le healthcheck |
+| `GET /api/color` | Couleur en cours, lisible sans connexion |
 | `GET /api/state` | Morceau, couleur appliquée, mode et erreurs |
 | `GET /api/settings` | Réglages (le jeton n'est jamais renvoyé) |
 | `PATCH /api/settings` | Modifie un ou plusieurs réglages |

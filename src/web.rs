@@ -77,6 +77,7 @@ pub fn router(app: Arc<App>, login: Option<Login>) -> Router {
         )
         .route("/api/login", post(sign_in))
         .route("/api/logout", post(sign_out))
+        .route("/api/health", get(|| async { "ok" }))
         .route("/api/color", get(color))
         .route("/api/state", get(state))
         .route("/api/settings", get(get_settings).patch(patch_settings))
@@ -90,7 +91,8 @@ pub fn router(app: Arc<App>, login: Option<Login>) -> Router {
 }
 
 /// Accessible sans être connecté : la page de connexion et ce dont elle a besoin.
-const PUBLIC: [&str; 5] = [
+const PUBLIC: [&str; 6] = [
+    "/api/health",
     "/login",
     "/login.js",
     "/style.css",
